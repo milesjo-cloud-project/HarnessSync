@@ -93,9 +93,8 @@ needs no catalog, and a missing key falls back to English.
 
 1. Run the full suite with the project venv:
    `~/HarnessSync/.venv/bin/python -m pytest`. Everything must pass, apart from
-   any `xfail` tests you added on purpose. If you changed files under
-   `scripts/` or anything that feeds the demo downloads, also run
-   `scripts/build_demo_downloads.py` and include the regenerated files.
+   any `xfail` tests you added on purpose. The website and its demo
+   downloads live in the separate harnesssync-site repo, not here.
 2. Run `git diff --check`.
 3. Commit on the feature branch with a clear message. Don't include databases,
    `climber_profiles/`, secrets, logs, or real report text. Check
