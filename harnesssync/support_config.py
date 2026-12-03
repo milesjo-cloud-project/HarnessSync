@@ -1,6 +1,6 @@
 """Server-owned support settings. No caller-provided roles or addresses."""
 
-SITE_URL = "https://milesjo-cloud-project.github.io/HarnessSync/"
+SITE_URL = "https://milesjo-cloud-project.github.io/harnesssync-site/"
 HELP_URL = SITE_URL + "support.html"
 
 

@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 
 from harnesssync.grades import BOULDER_CONVERSION, ROPE_CONVERSION
+from harnesssync.support_config import SITE_URL
 
 
 def render():
@@ -75,7 +76,7 @@ def render():
           as CSV files, or delete your account data, support reports and queued account notifications from
           the 👤 menu. Already-delivered emails and public GitHub reports are separate copies.
         """)
-        st.link_button("Full privacy policy", "https://milesjo-cloud-project.github.io/HarnessSync/privacy.html")
+        st.link_button("Full privacy policy", SITE_URL + "privacy.html")
 
     st.markdown("---")
     st.caption("🔒 HarnessSync | Intelligent Climbing Log")

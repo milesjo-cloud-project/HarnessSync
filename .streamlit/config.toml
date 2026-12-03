@@ -1,4 +1,4 @@
-# Matches the HarnessSync website (docs/showcase.css), so climbers who scan the
+# Matches the HarnessSync website (showcase.css in harnesssync-site), so climbers who scan the
 # gym flyer land in an app that looks like the site they came from.
 # Secrets live in secrets.toml, never here.
 

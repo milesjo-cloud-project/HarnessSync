@@ -46,9 +46,8 @@ the last check before it. Follow `AGENTS.md`. The format of past reviews is in
    - **Support rules:** nothing marks reports Fixed or contacts reporters
      automatically, and email retry behavior is preserved.
 4. **Check generated files.** If `harnesssync/locales/` changed,
-   `harnesssync/offline_web/locales.js` must be regenerated. If demo inputs
-   changed, the files built by `scripts/build_demo_downloads.py` should be
-   updated too. Verify by running the relevant test, not by editing anything.
+   `harnesssync/offline_web/locales.js` must be regenerated. Verify by
+   running the relevant test, not by editing anything.
 5. **Run checks** in the branch's checkout:
    - `~/HarnessSync/.venv/bin/python -m pytest -q`
    - `git diff --check origin/main...<branch>`

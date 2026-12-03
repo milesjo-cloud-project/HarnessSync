@@ -3,56 +3,27 @@
 A free climbing log for boulderers and rope climbers: log sends, track projects
 across sessions, time your sessions, and see your grade pyramid and progression.
 
-**Start here:** <https://milesjo-cloud-project.github.io/HarnessSync/>. This is the link
+**Start here:** <https://milesjo-cloud-project.github.io/harnesssync-site/>. This is the link
 to share. The landing page explains HarnessSync and its buttons open the app.
 
 **App (sign in):** <https://harnesssync.onrender.com/?from=site> ·
-**Privacy policy:** <https://milesjo-cloud-project.github.io/HarnessSync/privacy.html>
-
-**Gym pilot flyer:** [Open the print-ready flyer](docs/gym-flyer.html) · [QR code](docs/gym-qr.svg)
+**Privacy policy:** <https://milesjo-cloud-project.github.io/harnesssync-site/privacy.html>
 
 ## Website and interactive demo
 
-The public introduction lives in `docs/index.html`, with a no-sign-in interactive
-walkthrough in `docs/demo.html`. The demo uses fictional data in page memory:
-log boulder or rope climbs, add attempts and beta, graduate projects, and see the
-send history and pyramid update. Reload or **Reset demo** restores the examples.
-It does not connect to accounts, databases, or the offline phone logger.
+The website (home page, no-sign-in demo, privacy policy, support page and gym
+pilot flyer) lives in its own repository,
+[harnesssync-site](https://github.com/milesjo-cloud-project/harnesssync-site),
+and is served by GitHub Pages. Edit and preview it there.
 
-### Show the owner, including offline
+The app links to it through `SITE_URL` in `harnesssync/support_config.py`, and
+sends signed-out visitors who arrive without `?from=site` to that page first
+(`harnesssync/ui/landing_redirect.py`).
 
-- Share `docs/downloads/harnesssync-preview.zip`. The owner extracts the ZIP and
-  opens `index.html` in a desktop browser to see the site, then **Try the demo**.
-- For just the demo, share `docs/downloads/harnesssync-demo-offline.html`. Open
-  that single file in a desktop browser; no internet, server, or installation is
-  needed. Logging, project attempts, beta notes, sending projects, history, and
-  the pyramid work offline. Entries reset on reload; full-app links need internet.
-- On a phone, use the hosted `demo.html`: open it online and wait for **Demo
-  downloaded for offline use**, bookmark it, then test airplane mode and reload.
-  Browser data clearing/eviction can remove cached files. Some phone attachment
-  viewers don't run JavaScript, so use a desktop browser for downloaded HTML.
-- The draft PR is for code review; its branch is not a hosted preview. After
-  manual merge and successful Pages publication, share the public homepage and
-  `/demo.html` links. Do not send a localhost URL to someone on another device.
-
-The service worker caches only an explicit list of public presentation files;
-it never caches account requests or stores demo entries. Regenerate the downloadable
-HTML, preview ZIP, and versioned service worker after editing presentation files:
-
-```sh
-python scripts/build_demo_downloads.py
-python scripts/build_demo_downloads.py --check
-```
-
-Preview both locally without running Streamlit or loading app secrets:
-
-```sh
-python -m http.server 8766 --bind 127.0.0.1 --directory docs
-```
-
-Open `http://127.0.0.1:8766/` for the site or `/demo.html` for the demo. The
-walkthrough is a simplified presentation of the app's core flows, not a copy of
-the full Streamlit interface. These files follow the normal manual release gate.
+The old address, `milesjo-cloud-project.github.io/HarnessSync/`, is still
+published from this repo's `docs/` folder, but only as redirects to the same
+pages on the new address, so printed flyers and old links keep working. Keep
+GitHub Pages on for this repo while those flyers are in use.
 
 ## Features
 
@@ -126,7 +97,7 @@ For new card characters, regenerate the bundled font as described in
 | `harnesssync/waitlist_manager.py` / `waitlist_report.py` | Phone app waitlist and the demand report (`python -m harnesssync.waitlist_report`) |
 | `harnesssync/grades.py` | Grade scales and conversion tables |
 | `tests/` | pytest suite |
-| `docs/` | GitHub Pages site: home page and privacy policy |
+| `docs/` | Developer notes, plus redirects from the website's old address |
 | `climber_profiles/` | Local SQLite database (git-ignored) |
 
 ## Deploying
