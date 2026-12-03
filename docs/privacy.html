@@ -1,146 +1,16 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>HarnessSync Privacy Policy</title>
-  <meta name="description" content="What data HarnessSync collects, how it is used, and how to delete it.">
-  <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#080d17" media="(prefers-color-scheme: dark)">
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
-  <!-- Applies a saved theme before the first paint, so the page never flashes
-       the wrong one. Must stay inline and before the stylesheet's first use. -->
-  <script>
-    try {
-      var saved = localStorage.getItem("harnesssync-theme");
-      if (saved === "light" || saved === "dark") {
-        document.documentElement.setAttribute("data-theme", saved);
-      }
-    } catch (e) {}
-  </script>
-  <script src="theme.js" defer></script>
+  <title>HarnessSync has moved</title>
+  <!-- The website moved to its own repository. This page only forwards old
+       links and printed flyer QR codes to the same page at the new address. -->
+  <meta name="robots" content="noindex">
+  <link rel="canonical" href="https://milesjo-cloud-project.github.io/harnesssync-site/privacy.html">
+  <meta http-equiv="refresh" content="0; url=https://milesjo-cloud-project.github.io/harnesssync-site/privacy.html">
+  <script>location.replace("https://milesjo-cloud-project.github.io/harnesssync-site/privacy.html" + location.search + location.hash);</script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="index.html">
-      <span aria-hidden="true">🧗</span> HarnessSync
-    </a>
-    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch theme" hidden>
-      <span class="theme-icon" aria-hidden="true">☾</span>
-    </button>
-  </header>
-
-  <main>
-    <h1>Privacy Policy</h1>
-    <p class="muted">Last updated: October 17, 2026</p>
-
-    <p>
-      HarnessSync ("the app") is a free climbing log run as an independent hobby project.
-      This page explains what the app collects, why, who can see it, and how to delete it.
-    </p>
-
-    <div class="card">
-      <h2>What we collect</h2>
-      <ul>
-        <li><strong>From Google sign-in:</strong> your email address and name. The email identifies
-          your account. Your name is only used to suggest a display name the first time you sign in.
-          We never see your Google password.</li>
-        <li><strong>Your display name</strong> and whether you want to appear on the leaderboard.</li>
-        <li><strong>What you log:</strong> climbs (grade, send style, date, route name, location,
-          wall angle, hold type), projects and their notes, and session start/end times.</li>
-        <li><strong>Offline log:</strong> if you connect a device, that browser stores a downloaded
-          copy of your climbs and projects, pending entries, your account identifier and a device
-          access token. The server stores a hash of that token (valid for 30 days) and sync receipts
-          to prevent duplicate saves. Revoke device access in the Phone App tab; remove downloaded
-          data on the device separately. Browser data removal can erase unsynced entries.</li>
-        <li><strong>Support reports:</strong> your message, affected area, optional reproduction steps,
-          expected behavior, incident reference, rating, and the owner's status and reply. Legacy AI permissions from the retired assistant may remain in older records but are no longer used.</li>
-        <li><strong>Crash diagnostics:</strong> error type, code locations, affected feature, timestamps,
-          and occurrence counts. We exclude exception messages, local variables and account identifiers.</li>
-
-        <li><strong>Phone app waitlist:</strong> if you join it, which phone you use and any answers you
-          give about what you'd want in a phone app.</li>
-      </ul>
-      <p>
-        We don't use advertising, analytics or tracking cookies. The app sets one sign-in cookie to keep you signed in.
-      </p>
-    </div>
-
-    <h2>How it's used</h2>
-    <ul>
-      <li>To show you your own climb history, projects, charts and sessions.</li>
-      <li>To show your <strong>display name, best grade and send count</strong> on the public
-        leaderboard, only if you opt in. Your email is never shown to other users.</li>
-      <li>Support reports are private to you and the owner. Notifications may be emailed to the owner
-        with your account email; status updates and replies appear in My reports. Failed notifications
-        are queued for retry, and delivered notification bodies are cleared from that queue.</li>
-      <li>The app does not run an AI chatbot or automatically send reports to a model. To investigate
-        a problem, the owner may manually share reviewed, redacted reproduction details with Codex Cloud.
-        Repair exports omit account identifiers and climbing history and redact common email/token
-        formats. The owner reviews for remaining private details before sharing.</li>
-      <li>If you join the phone app waitlist, your answers help decide whether to build the app, and
-        we'll email you about it. You can leave the waitlist at any time from the 📱 Phone App tab.</li>
-    </ul>
-    <p>We do not sell or share your data with anyone for marketing.</p>
-
-    <h2>Where it's stored</h2>
-    <p>The app relies on these services to run:</p>
-    <ul>
-      <li><strong>Google</strong> handles sign-in.</li>
-      <li><strong>Streamlit Community Cloud</strong> hosts the app.</li>
-      <li><strong>Neon</strong> stores the database (hosted in the United States).</li>
-      <li><strong>Gmail</strong> delivers feedback messages to the developer.</li>
-      <li><strong>Google Forms</strong> collects answers to the phone app survey linked from our home page.</li>
-      <li><strong>OpenAI Codex Cloud</strong> may process reviewed reproduction details manually
-        shared by the owner to prepare code fixes. It has no automatic connection to the support
-        database. Processing follows the owner's applicable OpenAI account settings and terms.</li>
-      <li><strong>GitHub</strong> hosts public reports submitted through the fallback support link.
-        GitHub requires its own account; these reports are public and separate from your app account.
-        When the owner enables scheduled email retries, GitHub Actions also runs the delivery worker,
-        which temporarily reads queued notification contents from the database to email the owner.
-        The worker logs counts and generic errors, not report contents or account addresses.</li>
-    </ul>
-
-    <h2>Phone app survey</h2>
-    <p>
-      The survey on our home page is a Google Form, separate from the app. It asks how you climb,
-      which phone you use and which features you'd want, plus your email address if you choose to
-      give it so we can tell you when the app is ready. Answers are stored in Google Forms, used only to
-      decide whether and how to build a phone app, and never sold or shared. To have your answers
-      deleted, ask through <strong>Help &amp; report a problem</strong> in the app.
-      Google's handling of the form is covered by <a href="https://policies.google.com/privacy">Google's privacy policy</a>.
-    </p>
-
-    <div class="card">
-      <h2>Your choices</h2>
-      <ul>
-        <li><strong>Leaderboard:</strong> hide yourself at any time from the 👤 account menu in the app's sidebar.</li>
-        <li><strong>Export:</strong> download your climbs and session history as CSV files from the Dashboard,
-          and your active projects as a CSV file from the Projects tab.</li>
-        <li><strong>Delete:</strong> use "Delete my account &amp; data" in the 👤 account menu. It
-          permanently removes your profile, climbs, projects, sessions, support reports, legacy assistant usage,
-          queued notifications linked to your account, and waitlist signup right away. Anonymous crash
-          counts remain. Copies already delivered to the owner's email and public GitHub reports are
-          separate; request removal of those copies through support.</li>
-      </ul>
-    </div>
-
-    <h2>Children</h2>
-    <p>The app isn't directed at children under 13, and we don't knowingly collect their data.</p>
-
-    <h2>Changes</h2>
-    <p>If this policy changes, the "Last updated" date above will change with it.</p>
-
-    <h2>Contact</h2>
-    <p>
-      Questions or requests: use <strong>Help &amp; report a problem</strong> in the app.
-      If you cannot use the app, see <a href="support.html">support options</a>.
-    </p>
-
-    <footer>
-      <a href="index.html">HarnessSync home</a>
-    </footer>
-  </main>
+  <p>HarnessSync's website has moved to <a href="https://milesjo-cloud-project.github.io/harnesssync-site/privacy.html">https://milesjo-cloud-project.github.io/harnesssync-site/privacy.html</a>.</p>
 </body>
 </html>
