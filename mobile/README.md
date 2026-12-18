@@ -38,9 +38,11 @@ change its ID once it's registered.
 ```bash
 cd mobile
 npm install
-npx eas-cli@latest login     # an Expo account (free plan: 15 Android and 15 iOS builds a month)
-npx eas-cli@latest init      # links the app to the Expo account; commit the app.json change it makes
+npx eas-cli@latest login     # the Expo account that owns the harnesssync project
 ```
+
+The app is already linked to its Expo project (`extra.eas.projectId` in
+`app.json`), so `eas init` isn't needed.
 
 ### Android test build (no Play Console needed)
 
