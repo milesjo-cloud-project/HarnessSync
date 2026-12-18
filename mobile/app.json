@@ -9,9 +9,11 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "icon": "./assets/images/icon.png"
+      "icon": "./assets/images/icon.png",
+      "bundleIdentifier": "com.harnesssync.app"
     },
     "android": {
+      "package": "com.harnesssync.app",
       "adaptiveIcon": {
         "backgroundColor": "#1f5948",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
