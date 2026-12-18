@@ -1,11 +1,11 @@
-// Where the phone keeps things. The device token goes in the phone's secure
+// Where the phone keeps things. The sign-in token goes in the phone's secure
 // keychain; climbs and the sync queue go in ordinary app storage.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
-import type { QueuedEntry, Snapshot } from './types';
+import type { QueuedChange, Snapshot } from './types';
 
 const TOKEN_KEY = 'harnesssync.deviceToken';
 const STATE_KEY = 'harnesssync.v1';
@@ -16,7 +16,7 @@ export type Saved = {
   mode: Mode;
   server: string | null;
   snapshot: Snapshot | null;
-  queue: QueuedEntry[];
+  queue: QueuedChange[]; // climbs saved by an earlier build have no type and count as climbs
   lastSyncAt: string | null;
 };
 

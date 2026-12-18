@@ -398,5 +398,9 @@
   "Not set": "未设置",
   "Your first climb in a state earns its stamp in Progress > Passport.": "在一个州的第一次攀爬会在“进步 > 护照”中获得印章。",
   "New state stamp: {state}! See it in Progress > Passport.": "新的州印章：{state}！在“进步 > 护照”中查看。",
-  "Climbing in {state}": "在{state}攀岩"
+  "Climbing in {state}": "在{state}攀岩",
+  "Sign in on the HarnessSync app": "登录 HarnessSync 应用",
+  "Open the HarnessSync app on your phone, choose Sign in with a code, and type the code below. It works once and expires in 10 minutes.": "在手机上打开 HarnessSync 应用，选择“用代码登录”，然后输入下面的代码。代码只能用一次，10 分钟后过期。",
+  "Get a sign-in code": "获取登录代码",
+  "Never share this code. HarnessSync will never ask you for it by email or message. To sign a phone out later, use Revoke all offline device connections below.": "请勿分享此代码。HarnessSync 不会通过邮件或消息向你索要代码。以后要让手机退出登录，请使用下方的“撤销所有连接”。"
 }

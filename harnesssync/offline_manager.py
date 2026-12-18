@@ -42,8 +42,11 @@ def create_device(user_id):
 
 
 def revoke_devices(user_id):
+    """Signs out every offline page and phone app, and cancels unused app sign-in codes."""
+    from harnesssync.db_store import app_sign_in_codes
     with get_db() as conn:
         conn.execute(offline_devices.delete().where(offline_devices.c.user_id == user_id))
+        conn.execute(app_sign_in_codes.delete().where(app_sign_in_codes.c.user_id == user_id))
 
 
 def _authenticate(conn, token):

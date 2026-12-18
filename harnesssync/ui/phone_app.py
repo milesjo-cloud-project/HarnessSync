@@ -12,6 +12,7 @@ from harnesssync.ui.common import auth_configured, flash
 
 
 def render(user_id):
+    render_app_sign_in(user_id)
     render_offline(user_id)
     st.header(tr("📱 HarnessSync for iPhone & Android"))
     st.write(
@@ -51,6 +52,24 @@ def render(user_id):
         waitlist_manager.leave(user_id)
         flash("info", tr("You've left the waitlist."))
         st.rerun()
+
+
+def render_app_sign_in(user_id):
+    """A one-time code to type into the HarnessSync phone app."""
+    if os.environ.get("HARNESSSYNC_OFFLINE_ENABLED") != "1":
+        return
+    from harnesssync import app_api
+
+    st.header(tr("Sign in on the HarnessSync app"))
+    st.write(tr("Open the HarnessSync app on your phone, choose Sign in with a code, and type the code below. "
+             "It works once and expires in 10 minutes."))
+    if st.button(tr("Get a sign-in code"), key="app_sign_in_code_button", type="primary"):
+        st.session_state["app_sign_in_code"] = (user_id, app_api.create_sign_in_code(user_id))
+    shown = st.session_state.get("app_sign_in_code")
+    if shown and shown[0] == user_id:
+        st.code(shown[1], language=None)
+        st.caption(tr("Never share this code. HarnessSync will never ask you for it by email or message. "
+                   "To sign a phone out later, use Revoke all offline device connections below."))
 
 
 def render_offline(user_id):

@@ -4,7 +4,7 @@ The first version of the HarnessSync app for iPhone and Android, built with
 [Expo](https://expo.dev) and React Native. It has a new design and four tabs:
 
 - **Log:** pick boulder or rope, the grade, how it went and the wall angle, then save in a couple of taps.
-- **Projects:** the problems and routes you are still working on, with how many tries each has.
+- **Projects:** the problems and routes you are still working on. Add a try or mark one sent.
 - **Progress:** sends, climbing days, hardest grades, the grade pyramid and how you send.
 - **Passport:** the state stamps you have earned from outdoor and gym climbs.
 
@@ -20,30 +20,34 @@ The first version of the HarnessSync app for iPhone and Android, built with
    ```
 
 3. Scan the QR code with the phone camera (iPhone) or with Expo Go (Android).
-4. Tap **Explore with sample climbs** to look around, or connect your account.
+4. Tap **Explore with sample climbs** to look around, or sign in with a code.
 
-## Connecting your account
+## Signing in
 
-This version uses the same phone link as the offline logger, so it works with
-the live HarnessSync account today and needs no server changes:
+The app talks to the server's JSON API under `/api/v1` (see
+`harnesssync/app_api_routes.py`):
 
 1. Sign in on the HarnessSync website.
-2. Go to **More > Phone App** and press **Connect this device for offline use**.
-3. Press and hold **Open offline log on this device**, copy the link, and paste it into the app.
+2. Go to **More > Phone App** and press **Get a sign-in code**.
+3. Type the 8-character code into the app within 10 minutes. Each code works once.
 
-The link lasts 30 days and can be revoked from the same page. The app keeps it
-in the phone's secure storage. Climbs logged without signal wait on the phone
-and sync the next time the app opens with a connection. The server must have
-`HARNESSSYNC_OFFLINE_ENABLED=1`, as it does for the offline logger.
+The app then holds a sign-in that lasts 90 days, in the phone's secure storage.
+**Revoke all offline device connections** on the same web page signs every phone
+out, and so does **Sign out of this phone** in the app. A phone link from the
+offline logger still works too (under **Other ways** on the sign-in screen).
+The server must have `HARNESSSYNC_OFFLINE_ENABLED=1`, as it does for the offline logger.
 
-Not in this version yet: adding a try to an existing project, marking a project
-sent, goals, sessions and changing the language. Those need the JSON API that
-comes next.
+New climbs, tries on a project (with how high you got) and sends all save on the
+phone first and sync the next time the app has a connection. Retrying a sync is
+safe: the server keeps a receipt for each change.
+
+Not in this version yet: goals, sessions, changing the language, and signing in
+with Google inside the app.
 
 ## How it is put together
 
 - `src/app/` holds the screens (Expo Router: every file is a route).
-- `src/lib/` holds the logic: `api.ts` talks to `/offline/api/sync`,
+- `src/lib/` holds the logic: `api.ts` talks to `/api/v1`,
   `store.tsx` keeps the queue and snapshot, `climbing.ts` works out progress and stamps.
 - `src/lib/grades.ts` and `src/lib/states.ts` are generated from the Python app,
   so grades, statuses and states always match the server. After changing

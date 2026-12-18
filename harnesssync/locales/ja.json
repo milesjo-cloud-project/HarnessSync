@@ -398,5 +398,9 @@
   "Not set": "未設定",
   "Your first climb in a state earns its stamp in Progress > Passport.": "州で初めて登ると、進捗 > パスポートにスタンプが追加されます。",
   "New state stamp: {state}! See it in Progress > Passport.": "新しい州のスタンプ：{state}！進捗 > パスポートで見られます。",
-  "Climbing in {state}": "{state}で登っています"
+  "Climbing in {state}": "{state}で登っています",
+  "Sign in on the HarnessSync app": "HarnessSync アプリにサインイン",
+  "Open the HarnessSync app on your phone, choose Sign in with a code, and type the code below. It works once and expires in 10 minutes.": "スマートフォンで HarnessSync アプリを開き、「コードでサインイン」を選んで、下のコードを入力してください。コードは 1 回だけ使え、10 分で期限切れになります。",
+  "Get a sign-in code": "サインインコードを取得",
+  "Never share this code. HarnessSync will never ask you for it by email or message. To sign a phone out later, use Revoke all offline device connections below.": "このコードは誰にも教えないでください。HarnessSync がメールやメッセージでコードを尋ねることはありません。あとでスマートフォンをサインアウトするには、下の「すべての接続を取り消す」を使います。"
 }

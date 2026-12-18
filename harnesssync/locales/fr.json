@@ -398,5 +398,9 @@
   "Not set": "Non défini",
   "Your first climb in a state earns its stamp in Progress > Passport.": "Votre première grimpe dans un État gagne son tampon dans Progression > Passeport.",
   "New state stamp: {state}! See it in Progress > Passport.": "Nouveau tampon d'État : {state} ! Retrouvez-le dans Progression > Passeport.",
-  "Climbing in {state}": "Grimpe en {state}"
+  "Climbing in {state}": "Grimpe en {state}",
+  "Sign in on the HarnessSync app": "Se connecter à l'app HarnessSync",
+  "Open the HarnessSync app on your phone, choose Sign in with a code, and type the code below. It works once and expires in 10 minutes.": "Ouvre l'app HarnessSync sur ton téléphone, choisis Se connecter avec un code et saisis le code ci-dessous. Il fonctionne une fois et expire dans 10 minutes.",
+  "Get a sign-in code": "Obtenir un code de connexion",
+  "Never share this code. HarnessSync will never ask you for it by email or message. To sign a phone out later, use Revoke all offline device connections below.": "Ne partage jamais ce code. HarnessSync ne te le demandera jamais par e-mail ou message. Pour déconnecter un téléphone plus tard, utilise Révoquer toutes les connexions ci-dessous."
 }
