@@ -1,5 +1,5 @@
-// First screen: connect to a HarnessSync account with the phone link from the
-// web app, or look around with sample climbs.
+// First screen: sign in with a code from the web app, or look around with
+// sample climbs. The older phone link still works, under "Other ways".
 
 import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
@@ -7,23 +7,28 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Card, Field } from '@/components/ui';
+import { DEFAULT_SERVER } from '@/lib/api';
 import { useHarness } from '@/lib/store';
 import { radius, space, type, usePalette } from '@/theme/tokens';
 
 export default function Welcome() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
-  const { ready, mode, connect, exploreSample } = useHarness();
+  const { ready, mode, signIn, connect, exploreSample } = useHarness();
+  const [code, setCode] = useState('');
+  const [server, setServer] = useState(DEFAULT_SERVER);
+  const [showServer, setShowServer] = useState(false);
   const [link, setLink] = useState('');
+  const [showLink, setShowLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (ready && mode !== 'none') return <Redirect href="/" />;
 
-  async function onConnect() {
+  async function run(action: () => Promise<string | null>) {
     setBusy(true);
     setError(null);
-    const problem = await connect(link);
+    const problem = await action();
     setBusy(false);
     if (problem) setError(problem);
     else router.replace('/');
@@ -43,17 +48,42 @@ export default function Welcome() {
       </View>
 
       <Card style={{ gap: space.md }}>
-        <Text style={[type.title, { color: p.ink }]}>Connect your account</Text>
+        <Text style={[type.title, { color: p.ink }]}>Sign in with a code</Text>
         <Step n={1} text="Open HarnessSync on the web and sign in." />
-        <Step n={2} text="Go to More, then Phone App, and tap Connect this device for offline use." />
-        <Step n={3} text="Press and hold Open offline log on this device, copy the link, and paste it here." />
-        <Field label="Phone link" value={link} onChangeText={setLink} placeholder="https://…/offline/#device=…"
-          autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+        <Step n={2} text="Go to More, then Phone App, and tap Get a sign-in code." />
+        <Step n={3} text="Type the code here. It works once and expires in 10 minutes." />
+        <Field label="Sign-in code" value={code} onChangeText={setCode} placeholder="ABCD-2345"
+          autoCapitalize="characters" autoCorrect={false} maxLength={12} />
+        {showServer ? (
+          <Field label="Server" value={server} onChangeText={setServer} autoCapitalize="none" autoCorrect={false} keyboardType="url"
+            hint="Only change this to test against your own HarnessSync server." />
+        ) : null}
         {error ? <Text accessibilityLiveRegion="polite" style={[type.body, { color: p.danger }]}>{error}</Text> : null}
-        <Button label="Connect" onPress={onConnect} busy={busy} disabled={!link.trim()} />
+        <Button label="Sign in" onPress={() => run(() => signIn(code, server))} busy={busy} disabled={!code.trim()} />
         <Text style={[type.small, { color: p.inkSoft }]}>
-          The first connect can take up to a minute while the server wakes up. The link works for 30 days and you can turn it off from the web app.
+          The first sign-in can take up to a minute while the server wakes up. This phone stays signed in for 90 days, and you can sign it out from the web app.
         </Text>
+      </Card>
+
+      <Card style={{ gap: space.md }}>
+        <Text style={[type.heading, { color: p.ink }]}>Other ways</Text>
+        {showLink ? (
+          <>
+            <Field label="Phone link" value={link} onChangeText={setLink} placeholder="https://…/offline/#device=…"
+              autoCapitalize="none" autoCorrect={false} keyboardType="url"
+              hint="From More > Phone App > Connect this device for offline use on the web." />
+            <Button label="Connect with link" kind="secondary" onPress={() => run(() => connect(link))} busy={busy} disabled={!link.trim()} />
+          </>
+        ) : (
+          <Text accessibilityRole="button" onPress={() => setShowLink(true)} style={[type.body, { color: p.accent, fontWeight: '700' }]}>
+            Use a phone link instead
+          </Text>
+        )}
+        {!showServer ? (
+          <Text accessibilityRole="button" onPress={() => setShowServer(true)} style={[type.body, { color: p.accent, fontWeight: '700' }]}>
+            Use a different server
+          </Text>
+        ) : null}
       </Card>
 
       <Button label="Explore with sample climbs" kind="secondary" onPress={exploreSample} />

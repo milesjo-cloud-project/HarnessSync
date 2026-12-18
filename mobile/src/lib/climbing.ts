@@ -7,7 +7,7 @@ import {
   ROUTE_MAX, SEND_STATUSES, SENT_STATUSES, WALL_ANGLES, gradeRank, type Discipline,
 } from './grades.ts';
 import { STATES, type StateTheme } from './states.ts';
-import type { Climb, Entry, Project, QueuedEntry } from './types.ts';
+import type { Climb, Entry, Project, QueuedChange } from './types.ts';
 
 /** Today's date on this phone as YYYY-MM-DD (local time, like a climber reads it). */
 export function localDate(now: Date = new Date()): string {
@@ -47,20 +47,46 @@ export function entryProblem(entry: Entry, today: string = localDate()): string 
 export type ShownClimb = Climb & { pending?: boolean; key: string };
 export type ShownProject = Project & { pending?: boolean; key: string };
 
-export function withQueued(climbs: Climb[], projects: Project[], queue: QueuedEntry[]) {
+export function withQueued(climbs: Climb[], projects: Project[], queue: QueuedChange[]) {
   const shownClimbs: ShownClimb[] = climbs.map((c) => ({ ...c, key: `c${c.id}` }));
-  const shownProjects: ShownProject[] = projects.map((p) => ({ ...p, key: `p${p.id}` }));
-  for (const { id, entry } of queue) {
-    const base = { ...entry, id: -1, state: '', key: id, pending: true };
-    if (isProjectStatus(entry.status)) {
-      const { status: _status, ...rest } = base;
-      shownProjects.unshift({ ...rest, attempts: 1 });
+  let shownProjects: ShownProject[] = projects.map((p) => ({ ...p, key: `p${p.id}` }));
+  for (const change of queue) {
+    if (change.type === 'try') {
+      shownProjects = shownProjects.map((p) => (p.id === change.project_id
+        ? { ...p, attempts: p.attempts + 1, pending: true } : p));
+    } else if (change.type === 'send') {
+      const project = shownProjects.find((p) => p.id === change.project_id);
+      if (!project) continue;
+      shownProjects = shownProjects.filter((p) => p !== project);
+      const { attempts: _a, tries_logged: _t, best_high_point: _b, key: _k, pending: _p, ...fields } = project;
+      shownClimbs.unshift({ ...fields, id: -1, date: change.date, status: change.status, key: change.id, pending: true });
     } else {
-      shownClimbs.unshift(base);
+      const base = { ...change.entry, id: -1, state: '', key: change.id, pending: true };
+      if (isProjectStatus(change.entry.status)) {
+        const { status: _status, ...rest } = base;
+        shownProjects.unshift({ ...rest, attempts: 1 });
+      } else {
+        shownClimbs.unshift(base);
+      }
     }
   }
   const newest = (a: { date: string }, b: { date: string }) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
   return { climbs: shownClimbs.sort(newest), projects: shownProjects };
+}
+
+/** A project the server knows about (not one still waiting to sync), so tries and sends can name it. */
+export const isSynced = (project: { id: number }) => project.id > 0;
+
+/** What a queued change says, for the Account screen's "Waiting to sync" list. */
+export function describeChange(change: QueuedChange, projects: Project[]): string {
+  if (change.type === 'try' || change.type === 'send') {
+    const project = projects.find((p) => p.id === change.project_id);
+    const name = project ? project.route_name || project.grade : 'a project';
+    return change.type === 'try'
+      ? `Try on ${name}${change.high_point ? ` (${change.high_point.toLowerCase()})` : ''}`
+      : `${name} sent (${change.status.toLowerCase()})`;
+  }
+  return `${change.entry.grade} ${change.entry.status.toLowerCase()}`;
 }
 
 export function bestGrade(climbs: Climb[], discipline: Discipline): string | null {

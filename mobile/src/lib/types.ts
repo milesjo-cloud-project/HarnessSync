@@ -29,6 +29,9 @@ export type Project = {
   attempts: number;
   notes: string;
   state: string;
+  // Sent by /api/v1/sync; missing in older downloads and sample data.
+  tries_logged?: number;
+  best_high_point?: string;
 };
 
 /** One climb as the phone queues it. The server takes exactly these fields. */
@@ -45,14 +48,30 @@ export type Entry = {
   notes: string;
 };
 
-export type QueuedEntry = { id: string; entry: Entry; queuedAt: string };
+/** A queued change. Climbs are new log entries; tries and sends act on a synced project. */
+export type QueuedClimb = { id: string; type?: 'climb'; entry: Entry; queuedAt: string };
+export type QueuedTry = { id: string; type: 'try'; project_id: number; date: string; high_point: string; queuedAt: string };
+export type QueuedSend = { id: string; type: 'send'; project_id: number; date: string; status: string; queuedAt: string };
+export type QueuedChange = QueuedClimb | QueuedTry | QueuedSend;
+/** Older name, kept so a queue saved by an earlier build still loads (it had climbs only). */
+export type QueuedEntry = QueuedClimb;
+
+export type Account = { display_name: string; language: string; show_on_leaderboard: boolean };
 
 export type Snapshot = {
-  account?: string;
+  // The account's display details from /api/v1; older downloads had a plain id here.
+  account?: Account | string;
   language?: string;
   downloaded_at: string;
   climbs: Climb[];
   projects: Project[];
 };
 
-export type SyncResult = { acknowledged: string[]; snapshot: Snapshot };
+export type SyncResult = {
+  acknowledged: string[];
+  skipped: { id: string; reason: string }[];
+  alerts: string[];
+  snapshot: Snapshot;
+};
+
+export type SignIn = { token: string; expires_at: string; account: Account };

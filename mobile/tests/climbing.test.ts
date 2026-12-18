@@ -2,12 +2,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AuthError, OfflineError, RejectedError, parseDeviceLink, sync } from '../src/lib/api.ts';
 import {
-  bestGrade, earnedStamps, entryProblem, formatDay, pyramid, sendStyles, shiftDate, totals, withQueued,
+  AuthError, OfflineError, RejectedError, cleanCode, parseDeviceLink, signInWithCode, sync, toOperation,
+} from '../src/lib/api.ts';
+import {
+  bestGrade, describeChange, earnedStamps, entryProblem, formatDay, isSynced, pyramid, sendStyles, shiftDate, totals,
+  withQueued,
 } from '../src/lib/climbing.ts';
 import { sampleSnapshot } from '../src/lib/sample.ts';
-import type { Entry } from '../src/lib/types.ts';
+import type { Entry, Project } from '../src/lib/types.ts';
 
 const TODAY = '2026-12-17';
 const entry = (over: Partial<Entry> = {}): Entry => ({
@@ -87,11 +90,13 @@ test('sync sends the queued entries and returns the snapshot', async () => {
       return new Response(JSON.stringify({ acknowledged: ['q1'], snapshot: { downloaded_at: 'x', climbs: [], projects: [] } }));
     }) as typeof fetch,
   });
-  assert.equal(sent.url, 'https://example.test/offline/api/sync');
+  assert.equal(sent.url, 'https://example.test/api/v1/sync');
   assert.equal(sent.init.headers.Authorization, `Bearer ${connection.token}`);
   assert.deepEqual(Object.keys(JSON.parse(sent.init.body)), ['operations']);
-  assert.deepEqual(JSON.parse(sent.init.body).operations[0], { id: 'q1', entry: entry() });
+  assert.deepEqual(JSON.parse(sent.init.body).operations[0], { id: 'q1', type: 'climb', entry: entry() });
   assert.deepEqual(result.acknowledged, ['q1']);
+  assert.deepEqual(result.skipped, []);
+  assert.deepEqual(result.alerts, []);
 });
 
 test('sync turns server answers into clear errors', async () => {
@@ -101,4 +106,75 @@ test('sync turns server answers into clear errors', async () => {
   await assert.rejects(sync(connection, [], {
     fetchImpl: (async () => { throw new TypeError('network'); }) as typeof fetch,
   }), OfflineError);
+});
+
+const project = (over: Partial<Project> = {}): Project => ({
+  ...entry({ grade: 'V6' }), id: 7, attempts: 2, state: '', ...over,
+} as Project);
+
+test('sign-in codes ignore case, spaces and dashes', () => {
+  assert.equal(cleanCode('abcd-2345'), 'ABCD2345');
+  assert.equal(cleanCode(' ABCD 2345 '), 'ABCD2345');
+  assert.equal(cleanCode('ABC-234'), null);
+  assert.equal(cleanCode('ABCD-2345-X'), null);
+});
+
+test('a sign-in code is swapped for a token', async () => {
+  let sent: any;
+  const token = 'k'.repeat(43);
+  const result = await signInWithCode('https://example.test', 'abcd-2345', {
+    fetchImpl: (async (url: string, init: RequestInit) => {
+      sent = { url, init };
+      return new Response(JSON.stringify({ token, expires_at: '2027-03-18', account: { display_name: 'Miles' } }));
+    }) as typeof fetch,
+  });
+  assert.equal(sent.url, 'https://example.test/api/v1/auth/code');
+  assert.deepEqual(JSON.parse(sent.init.body), { code: 'ABCD2345' });
+  assert.equal(result.token, token);
+  await assert.rejects(signInWithCode('https://example.test', 'ABCD-2345', {
+    fetchImpl: reply(401, { error: 'expired' }) as typeof fetch,
+  }), AuthError);
+  await assert.rejects(signInWithCode('https://example.test', 'nope'), AuthError, 'checked before any request');
+});
+
+test('queued tries and sends become the operations the server expects', () => {
+  assert.deepEqual(toOperation({ id: 't1', type: 'try', project_id: 7, date: TODAY, high_point: 'Halfway', queuedAt: 'x' }),
+    { id: 't1', type: 'try', project_id: 7, date: TODAY, high_point: 'Halfway' });
+  assert.deepEqual(toOperation({ id: 's1', type: 'send', project_id: 7, date: TODAY, status: 'Redpoint', queuedAt: 'x' }),
+    { id: 's1', type: 'send', project_id: 7, date: TODAY, status: 'Redpoint' });
+  // Climbs queued before this version have no type.
+  assert.deepEqual(toOperation({ id: 'c1', entry: entry(), queuedAt: 'x' }), { id: 'c1', type: 'climb', entry: entry() });
+});
+
+test('queued tries add to a project and a send moves it to the log', () => {
+  const projects = [project(), project({ id: 8, grade: 'V3', route_name: 'Blue arete' })];
+  const shown = withQueued([], projects, [
+    { id: 't1', type: 'try', project_id: 7, date: TODAY, high_point: '', queuedAt: '' },
+    { id: 't2', type: 'try', project_id: 7, date: TODAY, high_point: 'Last move', queuedAt: '' },
+    { id: 's1', type: 'send', project_id: 8, date: TODAY, status: 'Redpoint', queuedAt: '' },
+  ]);
+  assert.equal(shown.projects.length, 1);
+  assert.equal(shown.projects[0].attempts, 4);
+  assert.equal(shown.projects[0].pending, true);
+  assert.equal(shown.climbs[0].route_name, 'Blue arete');
+  assert.equal(shown.climbs[0].status, 'Redpoint');
+  assert.equal('attempts' in shown.climbs[0], false);
+  assert.equal(isSynced(projects[0]), true);
+  assert.equal(isSynced({ id: -1 }), false);
+  assert.equal(describeChange({ id: 's1', type: 'send', project_id: 8, date: TODAY, status: 'Redpoint', queuedAt: '' }, projects),
+    'Blue arete sent (redpoint)');
+  assert.equal(describeChange({ id: 't2', type: 'try', project_id: 7, date: TODAY, high_point: 'Last move', queuedAt: '' }, projects),
+    'Try on V6 (last move)');
+});
+
+test('sync passes on skipped changes and project alerts', async () => {
+  const result = await sync(connection, [], {
+    fetchImpl: reply(200, {
+      acknowledged: ['s1'], skipped: [{ id: 's1', reason: 'That project is gone.' }], alerts: ['New high point!'],
+      snapshot: { downloaded_at: 'x', climbs: [], projects: [] },
+    }) as typeof fetch,
+  });
+  assert.deepEqual(result.skipped, [{ id: 's1', reason: 'That project is gone.' }]);
+  assert.deepEqual(result.alerts, ['New high point!']);
+  await assert.rejects(sync(connection, [], { fetchImpl: reply(409, { error: 'Finish your profile.' }) as typeof fetch }), RejectedError);
 });

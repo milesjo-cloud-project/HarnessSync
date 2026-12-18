@@ -28,6 +28,7 @@ export function Screen({ title, kicker, children, right }: {
         </View>
         {right ?? <HeaderStatus />}
       </View>
+      <Notice />
       {children}
     </ScrollView>
   );
@@ -51,6 +52,20 @@ export function HeaderStatus() {
         <Text style={[type.small, { color: tone.fg, fontWeight: '700' }]}>{label}</Text>
       </Pressable>
     </Link>
+  );
+}
+
+/** What the server said after a sync (a new personal best, or a change it skipped), until dismissed. */
+export function Notice() {
+  const p = usePalette();
+  const { notice, clearNotice } = useHarness();
+  if (!notice) return null;
+  return (
+    <Pressable onPress={clearNotice} accessibilityRole="button" accessibilityLabel={`${notice}. Dismiss`}
+      accessibilityLiveRegion="polite" style={[styles.card, { backgroundColor: p.brandSoft, borderColor: p.line, gap: space.xs }]}>
+      <Text style={[type.body, { color: p.ink, fontWeight: '700' }]}>{notice}</Text>
+      <Text style={[type.small, { color: p.inkSoft }]}>Tap to dismiss</Text>
+    </Pressable>
   );
 }
 
