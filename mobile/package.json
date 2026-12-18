@@ -35,7 +35,11 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts",
+    "build:android-test": "eas build --platform android --profile preview",
+    "build:ios-testflight": "eas build --platform ios --profile production --auto-submit",
+    "build:android-play": "eas build --platform android --profile production",
+    "submit:android-play": "eas submit --platform android --profile production"
   },
   "private": true
 }

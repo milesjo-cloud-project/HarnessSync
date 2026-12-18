@@ -41,3 +41,10 @@ example
 # generated native folders
 /ios
 /android
+
+# Store signing and upload keys. EAS keeps the app's signing credentials on
+# Expo's servers; never commit a local copy, because this repo is public.
+credentials.json
+credentials/
+*service-account*.json
+google-play-*.json
