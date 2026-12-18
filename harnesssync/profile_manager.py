@@ -84,8 +84,9 @@ def delete_account(user_id):
     with get_db() as conn:
         for table in (climbs, projects, project_tries, sessions, feedback, waitlist, support_locks, notification_outbox, offline_devices, offline_receipts, password_accounts):
             conn.execute(table.delete().where(table.c.user_id == user_id))
-        from harnesssync.db_store import app_ratings, goals, gym_members
+        from harnesssync.db_store import app_ratings, app_sign_in_codes, goals, gym_members
         conn.execute(app_ratings.delete().where(app_ratings.c.user_id == user_id))
+        conn.execute(app_sign_in_codes.delete().where(app_sign_in_codes.c.user_id == user_id))
         conn.execute(goals.delete().where(goals.c.user_id == user_id))
         conn.execute(gym_members.delete().where(gym_members.c.user_id == user_id))
         conn.execute(profiles.delete().where(profiles.c.user_id == user_id))
@@ -306,12 +307,17 @@ def get_projects(user_id):
     """A climber's active projects, newest first."""
     if not user_id:
         return []
-    query = sa.select(projects).where(projects.c.user_id == user_id).order_by(projects.c.id.desc())
     with get_db() as conn:
-        found = rows(conn.execute(query))
-        tries = rows(conn.execute(
-            sa.select(project_tries.c.project_id, project_tries.c.high_point)
-            .where(project_tries.c.user_id == user_id).order_by(project_tries.c.id)))
+        return _projects_with_tries(conn, user_id)
+
+
+def _projects_with_tries(conn, user_id):
+    """get_projects inside an open transaction (the phone app's sync uses it)."""
+    query = sa.select(projects).where(projects.c.user_id == user_id).order_by(projects.c.id.desc())
+    found = rows(conn.execute(query))
+    tries = rows(conn.execute(
+        sa.select(project_tries.c.project_id, project_tries.c.high_point)
+        .where(project_tries.c.user_id == user_id).order_by(project_tries.c.id)))
     by_project = {}
     for t in tries:
         by_project.setdefault(t["project_id"], []).append(t["high_point"])
@@ -366,28 +372,34 @@ def delete_project(user_id, project_id):
 
 def graduate_project(user_id, project_id, send_date, send_status="Redpoint"):
     """Moves a project into the climb log as a send. Returns PR alerts."""
+    with get_db() as conn:
+        return _graduate_project(conn, user_id, project_id, send_date, send_status) or []
+
+
+def _graduate_project(conn, user_id, project_id, send_date, send_status="Redpoint"):
+    """graduate_project inside an open transaction. Returns None when the
+    climber has no such project (already sent, deleted, or someone else's)."""
     if send_status not in SENT_STATUSES:
         raise ValueError("Choose a completed send style.")
-    with get_db() as conn:
-        found = rows(conn.execute(
-            projects.delete().where(projects.c.id == project_id, projects.c.user_id == user_id)
-            .returning(*projects.c)
-        ))
-        if not found:
-            return []
-        p = found[0]
-        conn.execute(project_tries.delete().where(
-            project_tries.c.project_id == p["id"], project_tries.c.user_id == user_id))
-        previous_best_rank = _best_send_rank(conn, user_id, p["discipline"])
-        # Claim and insert in one transaction: retries cannot duplicate a send,
-        # and a failed insert restores the project.
-        conn.execute(climbs.insert().values(**{
-            key: p[key] for key in ("user_id", "discipline", "grade", "route_name",
-                                   "location", "environment", "angle", "hold_type", "notes", "state")
-        }, date=send_date, status=send_status))
-        if grade_rank(p["discipline"], p["grade"]) > previous_best_rank:
-            return [f"🏆 New {p['discipline']} personal best: {p['grade']}!"]
-        return []
+    found = rows(conn.execute(
+        projects.delete().where(projects.c.id == project_id, projects.c.user_id == user_id)
+        .returning(*projects.c)
+    ))
+    if not found:
+        return None
+    p = found[0]
+    conn.execute(project_tries.delete().where(
+        project_tries.c.project_id == p["id"], project_tries.c.user_id == user_id))
+    previous_best_rank = _best_send_rank(conn, user_id, p["discipline"])
+    # Claim and insert in one transaction: retries cannot duplicate a send,
+    # and a failed insert restores the project.
+    conn.execute(climbs.insert().values(**{
+        key: p[key] for key in ("user_id", "discipline", "grade", "route_name",
+                               "location", "environment", "angle", "hold_type", "notes", "state")
+    }, date=send_date, status=send_status))
+    if grade_rank(p["discipline"], p["grade"]) > previous_best_rank:
+        return [f"🏆 New {p['discipline']} personal best: {p['grade']}!"]
+    return []
 
 
 # ----------------- SESSIONS -----------------

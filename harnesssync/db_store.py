@@ -176,6 +176,17 @@ offline_receipts = sa.Table(
     sa.Column("payload_hash", sa.String(64), nullable=False),
 )
 
+# Short-lived codes a signed-in climber gets on the web (More > Phone App) and
+# types into the HarnessSync phone app to sign in there. Only a hash is kept,
+# each code works once, and it expires after a few minutes. A new table, so
+# create_all adds it on start-up without touching existing data.
+app_sign_in_codes = sa.Table(
+    "app_sign_in_codes", metadata,
+    sa.Column("code_hash", sa.String(64), primary_key=True),
+    sa.Column("user_id", sa.String(320), nullable=False, index=True),
+    sa.Column("expires_at", sa.String(32), nullable=False),
+)
+
 password_accounts = sa.Table(
     "password_accounts", metadata,
     sa.Column("email", sa.String(254), primary_key=True),

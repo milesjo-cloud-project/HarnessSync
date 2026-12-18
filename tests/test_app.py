@@ -104,6 +104,19 @@ class TestApp(unittest.TestCase):
             with self.assertRaises(DeviceUnauthorized):
                 synchronize(token, [])
 
+    def test_phone_app_sign_in_code_signs_in_this_account(self):
+        from harnesssync import app_api
+        with mock.patch.dict(os.environ, {"HARNESSSYNC_OFFLINE_ENABLED": "1"}):
+            at = self._tab(self._run(), "📱 Phone App")
+            self._button(at, "Get a sign-in code").click()
+            at = self._run(at)
+            account, code = at.session_state["app_sign_in_code"]
+            self.assertEqual(account, USER)
+            self.assertTrue(any(c.value == code for c in at.code))
+            token = app_api.redeem_sign_in_code(code)["token"]
+            self.assertEqual(app_api.synchronize(token, [])["snapshot"]["account"]["display_name"],
+                             profile_manager.get_profile(USER)["display_name"])
+
     def test_achievements_are_private_and_refresh_after_deletion(self):
         at = self._tab(self._run(), "📊 Progress")
         at.segmented_control(key="progress_view").set_value("Achievements")
