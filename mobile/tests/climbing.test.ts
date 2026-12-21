@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import {
   AuthError, OfflineError, RejectedError, cleanCode, cleanEmailCode, createProfile, looksLikeEmail, parseDeviceLink,
-  signInWithApple, signInWithCode, signInWithGoogle, startEmailSignIn, sync, toOperation, verifyEmailCode,
+  signInWithApple, signInWithCode, signInWithGoogle, signInWithPassword, startEmailSignIn, sync, toOperation, verifyEmailCode,
 } from '../src/lib/api.ts';
 import {
   bestGrade, describeChange, earnedStamps, entryProblem, formatDay, isSynced, pyramid, sendStyles, shiftDate, totals,
@@ -230,4 +230,25 @@ test('Google and Apple tokens go to the server, and a new account picks a name',
   await assert.rejects(createProfile(connection, 'Taken', false, {
     fetchImpl: reply(400, { error: 'That name is taken.' }) as typeof fetch,
   }), RejectedError);
+});
+
+test('password sign-in uses the same accounts as the website', async () => {
+  let sent: any;
+  const token = 'k'.repeat(43);
+  const result = await signInWithPassword('https://example.test', ' alex@example.test ', 'a long password', {
+    fetchImpl: (async (url: string, init: RequestInit) => {
+      sent = { url, body: JSON.parse(String(init.body)) };
+      return new Response(JSON.stringify({ token, expires_at: '2027-03-18', account: { display_name: 'Alex' }, needs_profile: false }));
+    }) as typeof fetch,
+  });
+  assert.equal(sent.url, 'https://example.test/api/v1/auth/password');
+  assert.deepEqual(sent.body, { email: 'alex@example.test', password: 'a long password' });
+  assert.equal(result.account?.display_name, 'Alex');
+  await assert.rejects(signInWithPassword('https://example.test', 'alex@example.test', 'wrong', {
+    fetchImpl: reply(401, { error: 'Email or password is incorrect.' }) as typeof fetch,
+  }), AuthError);
+  await assert.rejects(signInWithPassword('https://example.test', 'alex@example.test', 'x', {
+    fetchImpl: reply(404, { error: 'Email and password sign-in isn’t turned on.' }) as typeof fetch,
+  }), RejectedError);
+  await assert.rejects(signInWithPassword('https://example.test', 'alex@example.test', ''), RejectedError, 'checked before any request');
 });

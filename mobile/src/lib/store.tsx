@@ -8,7 +8,7 @@ import { AppState } from 'react-native';
 
 import {
   AuthError, MAX_BATCH, createProfile, parseDeviceLink, serverOrigin, signInWithApple, signInWithCode, signInWithGoogle,
-  signOut, startEmailSignIn, sync, verifyEmailCode, type Connection,
+  signInWithPassword, signOut, startEmailSignIn, sync, verifyEmailCode, type Connection,
 } from './api';
 import { entryProblem, isProjectStatus, isSent, localDate, withQueued } from './climbing';
 import { HIGH_POINTS } from './grades';
@@ -37,6 +37,7 @@ type Store = Saved & {
   signIn: (code: string, server: string) => Action;
   emailStart: (email: string, server: string) => Action;
   emailVerify: (email: string, code: string, server: string) => Action;
+  signInPassword: (email: string, password: string, server: string) => Action;
   signInGoogle: (server: string) => Action;
   signInApple: (server: string) => Action;
   chooseName: (name: string, showOnLeaderboard: boolean) => Action;
@@ -176,6 +177,9 @@ export function HarnessProvider({ children }: { children: ReactNode }) {
   const emailVerify = useCallback((email: string, code: string, server: string) =>
     signInWith(server, (s) => verifyEmailCode(s, email, code)), [signInWith]);
 
+  const signInPassword = useCallback((email: string, password: string, server: string) =>
+    signInWith(server, (s) => signInWithPassword(s, email, password)), [signInWith]);
+
   const signInGoogle = useCallback((server: string) =>
     signInWith(server, async (s) => signInWithGoogle(s, await googleIdToken())), [signInWith]);
 
@@ -309,10 +313,10 @@ export function HarnessProvider({ children }: { children: ReactNode }) {
     const shown = withQueued(saved.snapshot?.climbs ?? [], saved.snapshot?.projects ?? [], saved.queue);
     return {
       ...saved, ready, sync: syncState, notice, climbs: shown.climbs, projects: shown.projects, pendingProfile,
-      signIn, emailStart, emailVerify, signInGoogle, signInApple, chooseName, cancelPendingProfile,
+      signIn, emailStart, emailVerify, signInPassword, signInGoogle, signInApple, chooseName, cancelPendingProfile,
       connect, exploreSample, disconnect, logClimb, addTry, markSent, syncNow, dropQueued, clearNotice,
     };
-  }, [saved, ready, syncState, notice, pendingProfile, signIn, emailStart, emailVerify, signInGoogle, signInApple,
+  }, [saved, ready, syncState, notice, pendingProfile, signIn, emailStart, emailVerify, signInPassword, signInGoogle, signInApple,
     chooseName, cancelPendingProfile, connect, exploreSample, disconnect, logClimb, addTry, markSent,
     syncNow, dropQueued, clearNotice]);
 

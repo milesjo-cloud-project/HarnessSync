@@ -136,6 +136,14 @@ export async function verifyEmailCode(server: string, email: string, code: strin
     'That code is wrong or has expired. Ask for a new one.');
 }
 
+/** Email and password, for anyone who set a password on the website. */
+export async function signInWithPassword(server: string, email: string, password: string, options: Options = {}): Promise<SignIn> {
+  if (!looksLikeEmail(email)) throw new RejectedError('Enter your email address, like you@example.com.');
+  if (!password) throw new RejectedError('Enter your password.');
+  return toSignIn(await post(`${server}/api/v1/auth/password`, { email: email.trim(), password }, options),
+    'Email or password is incorrect. After repeated tries, wait 15 minutes.');
+}
+
 export async function signInWithGoogle(server: string, idToken: string, options: Options = {}): Promise<SignIn> {
   return toSignIn(await post(`${server}/api/v1/auth/google`, { id_token: idToken }, options),
     'Google sign-in didn’t work. Try again.');
