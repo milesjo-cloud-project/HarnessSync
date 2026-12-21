@@ -5,23 +5,44 @@ when they use the same email, so nobody loses their log by switching.
 
 | Way | Website | Phone app | What it needs |
 | --- | --- | --- | --- |
-| Email code | yes | yes | Outgoing email, already set up for password accounts |
+| Email code | yes | yes | Outgoing email that works on Render (see below) |
 | Google | yes, once set up | yes, once set up | A Google Cloud project with OAuth clients |
 | Apple | not yet | iPhone only | The Apple Developer Program |
 
-Email works as soon as this code is deployed. Google and Apple stay hidden until
-their setup below is done, so deploying first is safe.
+Google and Apple stay hidden until their setup below is done, so deploying
+first is safe. Email codes need outgoing email that Render allows (below).
 
 None of the values below are typed into chat or committed to the repo, except
 client IDs and the app ID, which are public by design.
 
-## Email codes (nothing new to do)
+## Email codes
 
 The website shows **Email me a sign-in code** and the phone app shows **Email me
 a code**. We send 8 digits; typing them signs in, or creates the account the
-first time. Codes last 10 minutes, allow five tries, and one can be requested per
-minute per email. Passwords still work for anyone who set one, under **Sign in
-with a password** on the website.
+first time, already named (the climber can rename it under their name in the
+sidebar) and off the leaderboard. Codes last 10 minutes, allow five tries, and
+one can be requested per minute per email. Passwords still work for anyone who
+set one, under **Sign in with a password** on the website.
+
+### Getting the emails out
+
+Render's free web services block outbound SMTP (ports 25, 465 and 587), so the
+Gmail app-password setup can't send from the free plan: the code never leaves
+the server. Since this change a failed send is logged as
+`Email not sent through Gmail SMTP: ...` in Render's logs. Pick one:
+
+- **Free: Brevo.** Make a free Brevo account (300 emails a day), verify a sender
+  address under **Senders, domains and IPs**, and create an API key under
+  **SMTP & API > API keys**. On Render, add the environment variable
+  `HARNESSSYNC_BREVO_API_KEY` with that key, and make sure the secret file's
+  `[email] address` is the verified sender. Brevo sends over HTTPS, which Render
+  allows. When the key is set it's used instead of Gmail SMTP.
+- **Paid: a Render instance type above Free** (Starter or higher). SMTP on ports
+  465 and 587 is allowed there, so the existing Gmail setup works with no other
+  change, and the app also stops going to sleep.
+
+Either way, test it by requesting a code for your own email and checking Render's
+logs if nothing arrives.
 
 ## Google
 

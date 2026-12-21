@@ -130,11 +130,9 @@ def test_password_ui_sign_in_onboarding_logout_and_no_google(mailbox, monkeypatc
     next(w for w in app.text_input if w.label == "Password").set_value(PASSWORD)
     next(b for b in app.button if b.label == "Sign in").click().run()
     assert not app.exception
-    assert any(w.label == "Display name" for w in app.text_input)
-    next(w for w in app.text_input if w.label == "Display name").set_value("Fictional Alex")
-    next(b for b in app.button if b.label == "Continue").click().run()
-    assert not app.exception
+    # No name form: a new account is named for now and can rename itself in the sidebar.
     assert app.tabs
+    assert re.fullmatch(r"Climber \d{4}", pm.get_profile("alex@example.com")["display_name"])
     next(b for b in app.button if b.label == "Log out").click().run()
     assert not app.exception
     assert not app.tabs
@@ -229,11 +227,9 @@ def test_email_code_ui_makes_an_account(mailbox, monkeypatch):
     next(w for w in app.text_input if w.label == "8-digit code").set_value(code)
     next(b for b in app.button if b.label == "Continue").click().run()
     assert not app.exception
-    next(w for w in app.text_input if w.label == "Display name").set_value("Fictional Newcomer")
-    next(b for b in app.button if b.label == "Continue").click().run()
-    assert not app.exception
+    # Email, then the code: that's the whole sign-up.
     assert app.tabs
-    assert pm.get_profile("new@example.com")["display_name"] == "Fictional Newcomer"
+    assert pm.get_profile("new@example.com")["show_on_leaderboard"] is False
 
 
 def test_google_button_needs_a_named_google_provider(mailbox, monkeypatch):
@@ -249,3 +245,12 @@ def test_google_button_needs_a_named_google_provider(mailbox, monkeypatch):
     app.run()
     assert not app.exception
     assert any(b.label == "Continue with Google" for b in app.button)
+
+
+def test_new_accounts_get_a_free_name_and_existing_ones_are_left_alone(mailbox):
+    assert pm.create_profile_if_missing("robin@example.com", "Robin") == "Robin"
+    second = pm.create_profile_if_missing("other-robin@example.com", "Robin")
+    assert re.fullmatch(r"Robin \d{4}", second)
+    assert re.fullmatch(r"Climber \d{4}", pm.create_profile_if_missing("anon@example.com"))
+    assert pm.create_profile_if_missing("robin@example.com", "Someone else") is None
+    assert pm.get_profile("robin@example.com")["display_name"] == "Robin"

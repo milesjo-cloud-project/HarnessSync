@@ -13,7 +13,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
+from datetime import datetime, timedelta, timezone
+
 from harnesssync import app_api_routes, db_store as db, identity, password_auth, profile_manager as pm
+from harnesssync.offline_manager import _hash
 from harnesssync.app_api_routes import routes
 
 GOOGLE_CLIENT = "fictional-client.apps.googleusercontent.com"
@@ -78,11 +81,10 @@ def test_email_code_signs_up_a_new_climber_on_the_phone(client, mailbox):
                                                             if code != "00000000" else "11111111"})
     assert wrong.status_code == 401
     body = client.post("/api/v1/auth/email/verify", json={"email": "new@example.test", "code": code}).json()
-    assert body["needs_profile"] is True and body["account"] is None
-    made = client.post("/api/v1/profile", headers=bearer(body["token"]),
-                       json={"display_name": "  Fictional   Newcomer ", "show_on_leaderboard": True})
-    assert made.status_code == 200
-    assert made.json()["account"] == {"display_name": "Fictional Newcomer", "language": "en", "show_on_leaderboard": True}
+    # One step: the account is made and named, and stays off the leaderboard.
+    assert body["needs_profile"] is False
+    assert re.fullmatch(r"Climber \d{4}", body["account"]["display_name"])
+    assert body["account"]["show_on_leaderboard"] is False
     assert client.post("/api/v1/sync", headers=bearer(body["token"]), json={"operations": []}).status_code == 200
     # The code is used up.
     assert client.post("/api/v1/auth/email/verify", json={"email": "new@example.test", "code": code}).status_code == 401
@@ -116,7 +118,7 @@ def test_google_finds_an_existing_account_by_email(client):
 
 def test_google_new_climber_gets_a_suggested_name(client):
     body = client.post("/api/v1/auth/google", json={"id_token": google(given_name="Robin")}).json()
-    assert body["needs_profile"] is True and body["suggested_name"] == "Robin"
+    assert body["needs_profile"] is False and body["account"]["display_name"] == "Robin"
 
 
 def test_google_link_follows_the_google_account_not_a_later_email(client):
@@ -172,8 +174,7 @@ def test_apple_without_an_email_makes_its_own_account(client):
     body = client.post("/api/v1/auth/apple", json={
         "identity_token": apple(email=None, email_verified=None, sub="fictional-apple-2"),
         "nonce": NONCE, "given_name": "Sam"}).json()
-    assert body["needs_profile"] is True and body["suggested_name"] == "Sam"
-    client.post("/api/v1/profile", headers=bearer(body["token"]), json={"display_name": "Sam"})
+    assert body["account"]["display_name"] == "Sam"
     assert pm.get_profile("apple:fictional-apple-2")["display_name"] == "Sam"
 
 
@@ -184,13 +185,26 @@ def test_apple_token_for_another_app_is_refused(client):
 
 
 # ----------------- PROFILE -----------------
+def token_without_profile(user_id="fictional:unnamed"):
+    value = "u" * 43
+    with db.get_db() as conn:
+        conn.execute(db.offline_devices.insert().values(
+            token_hash=_hash(value), user_id=user_id,
+            expires_at=(datetime.now(timezone.utc) + timedelta(days=1)).isoformat()))
+    return value
+
+
 def test_profile_names_must_be_free_and_tokens_valid(client):
     pm.save_profile("fictional:taken", "Taken")
-    body = client.post("/api/v1/auth/google", json={"id_token": google(email="new@example.test")}).json()
-    taken = client.post("/api/v1/profile", headers=bearer(body["token"]), json={"display_name": "taken"})
+    unnamed = token_without_profile()
+    assert client.post("/api/v1/sync", headers=bearer(unnamed), json={"operations": []}).status_code == 401
+    taken = client.post("/api/v1/profile", headers=bearer(unnamed), json={"display_name": "taken"})
     assert taken.status_code == 400 and "taken" in taken.json()["error"]
-    assert client.post("/api/v1/profile", headers=bearer(body["token"]), json={"display_name": " "}).status_code == 400
-    assert client.post("/api/v1/profile", headers=bearer(body["token"]), json={"display_name": "x" * 31}).status_code == 400
+    assert client.post("/api/v1/profile", headers=bearer(unnamed), json={"display_name": " "}).status_code == 400
+    assert client.post("/api/v1/profile", headers=bearer(unnamed), json={"display_name": "x" * 31}).status_code == 400
+    made = client.post("/api/v1/profile", headers=bearer(unnamed),
+                       json={"display_name": "  Fictional   Newcomer ", "show_on_leaderboard": True})
+    assert made.json()["account"] == {"display_name": "Fictional Newcomer", "language": "en", "show_on_leaderboard": True}
     assert client.post("/api/v1/profile", headers=bearer("not-a-real-token-at-all-123"),
                        json={"display_name": "Someone"}).status_code == 401
     assert client.post("/api/v1/profile", json={"display_name": "Someone"}).status_code == 401
@@ -204,8 +218,7 @@ def test_an_existing_profile_is_never_overwritten(client):
 
 
 def test_deleting_an_account_removes_its_links(client):
-    body = client.post("/api/v1/auth/google", json={"id_token": google(email="gone@example.test")}).json()
-    client.post("/api/v1/profile", headers=bearer(body["token"]), json={"display_name": "Gone"})
+    client.post("/api/v1/auth/google", json={"id_token": google(email="gone@example.test")})
     pm.delete_account("gone@example.test")
     with db.get_db() as conn:
         assert conn.execute(db.sign_in_identities.select()).first() is None
@@ -213,3 +226,51 @@ def test_deleting_an_account_removes_its_links(client):
 
 def test_version_lists_sign_in_methods(client, mailbox):
     assert client.get("/api/v1").json()["sign_in"] == {"email": True, "google": True, "apple": True}
+
+
+# ----------------- EMAIL DELIVERY -----------------
+def test_codes_go_through_brevo_when_its_key_is_set(monkeypatch):
+    """Render's free plan blocks SMTP, so Brevo's HTTPS API is used when configured."""
+    import json as json_module
+    from harnesssync import notifications
+
+    sent = []
+
+    class Answer:
+        status = 201
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout):
+        sent.append((request.full_url, dict(request.header_items()), json_module.loads(request.data)))
+        return Answer()
+
+    monkeypatch.setenv("HARNESSSYNC_EMAIL_ADDRESS", "sender@example.test")
+    monkeypatch.setenv("HARNESSSYNC_BREVO_API_KEY", "fictional-brevo-key")
+    monkeypatch.setattr(notifications.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(notifications.smtplib, "SMTP_SSL", lambda *a, **kw: pytest.fail("SMTP must not be used"))
+    assert notifications.is_configured()
+    assert notifications.send_email("12345678 is your HarnessSync code", "body", recipient="climber@example.test")
+    url, headers, payload = sent[0]
+    assert url == "https://api.brevo.com/v3/smtp/email"
+    assert headers["Api-key"] == "fictional-brevo-key"
+    assert payload["sender"]["email"] == "sender@example.test"
+    assert payload["to"] == [{"email": "climber@example.test"}]
+
+
+def test_failed_sends_are_logged_without_secrets(monkeypatch, caplog):
+    from harnesssync import notifications
+
+    def blocked(*args, **kwargs):
+        raise OSError("Network is unreachable")
+
+    monkeypatch.setenv("HARNESSSYNC_EMAIL_ADDRESS", "sender@example.test")
+    monkeypatch.setenv("HARNESSSYNC_EMAIL_APP_PASSWORD", "fictional-app-password")
+    monkeypatch.setattr(notifications.smtplib, "SMTP_SSL", blocked)
+    with caplog.at_level("WARNING"):
+        assert notifications.send_email("Code", "Your code is 12345678", recipient="climber@example.test") is False
+    assert "Gmail SMTP: OSError" in caplog.text
+    for private in ("fictional-app-password", "12345678", "climber@example.test"):
+        assert private not in caplog.text
