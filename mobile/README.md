@@ -89,7 +89,10 @@ The app talks to the server's JSON API under `/api/v1` (see
 
 - **Continue with Apple** (iPhone only),
 - **Continue with Google** (only in builds made with Google client IDs, see below),
-- or type their **email**, then the 8-digit code we email them. No password.
+- type their **email**, then the 8-digit code we email them (no password needed),
+- or, for anyone who set a password on the website, **Sign in with a password**.
+
+These are the same choices as the website's sign-in page, and the same accounts.
 
 Any of these makes the account the first time; the climber then picks a climber
 name in the app. An existing climber who uses the same email lands in their own

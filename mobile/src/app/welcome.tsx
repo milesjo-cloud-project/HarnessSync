@@ -1,7 +1,8 @@
-// First screen: make an account or sign in with Apple (iPhone), Google or
-// an emailed code, then pick a climber name if the account is new. The older
-// ways (a code from the web, a phone link, another server) sit under "Other ways",
-// and "Explore with sample climbs" still works without an account.
+// First screen, matching the website's sign-in: Apple (iPhone), Google, an
+// emailed code (which also makes the account), or an email and password under
+// "Sign in with a password". The older ways (a code from the website, a phone
+// link, another server) sit under "Other ways", and "Explore with sample
+// climbs" still works without an account.
 
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { Redirect } from 'expo-router';
@@ -15,7 +16,7 @@ import { appleAvailable, googleConfigured } from '@/lib/social';
 import { useHarness } from '@/lib/store';
 import { radius, space, type, usePalette } from '@/theme/tokens';
 
-type Busy = null | 'apple' | 'google' | 'email' | 'code' | 'webcode' | 'link' | 'name';
+type Busy = null | 'apple' | 'google' | 'email' | 'code' | 'password' | 'webcode' | 'link' | 'name';
 
 export default function Welcome() {
   const p = usePalette();
@@ -44,12 +45,14 @@ export default function Welcome() {
 function GetStarted() {
   const p = usePalette();
   const scheme = useColorScheme();
-  const { signIn, emailStart, emailVerify, signInGoogle, signInApple, connect, exploreSample } = useHarness();
+  const { signIn, emailStart, emailVerify, signInPassword, signInGoogle, signInApple, connect, exploreSample } = useHarness();
   const [server, setServer] = useState(DEFAULT_SERVER);
   const [showServer, setShowServer] = useState(false);
   const [email, setEmail] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [password, setPassword] = useState('');
   const [webCode, setWebCode] = useState('');
   const [showWebCode, setShowWebCode] = useState(false);
   const [link, setLink] = useState('');
@@ -89,9 +92,9 @@ function GetStarted() {
   return (
     <>
       <Card style={{ gap: space.md }}>
-        <Text style={[type.title, { color: p.ink }]}>Get started</Text>
+        <Text style={[type.title, { color: p.ink }]}>Sign in or make a free account</Text>
         <Text style={[type.body, { color: p.inkSoft }]}>
-          New here? Any of these makes your free account. Been on HarnessSync before? Use the same email and your climbs come with you.
+          Same account as the website. Used HarnessSync before? The same email brings back your climbs, whichever way you sign in.
         </Text>
 
         {apple ? (
@@ -134,9 +137,34 @@ function GetStarted() {
               keyboardType="email-address" textContentType="emailAddress" autoComplete="email"
               autoCapitalize="none" autoCorrect={false} maxLength={254} />
             {errorText}
-            <Button label="Email me a code" kind={apple || google ? 'secondary' : 'primary'} busy={busy === 'email'}
+            <Button label="Email me a sign-in code" kind={apple || google ? 'secondary' : 'primary'} busy={busy === 'email'}
               disabled={!email.trim() || Boolean(busy)} onPress={sendCode} />
           </>
+        )}
+        {showPassword ? (
+          <View style={{ gap: space.md }}>
+            <Text style={[type.heading, { color: p.ink }]}>Sign in with a password</Text>
+            {sentTo ? (
+              <Field label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com"
+                keyboardType="email-address" textContentType="emailAddress" autoComplete="email"
+                autoCapitalize="none" autoCorrect={false} maxLength={254} />
+            ) : null}
+            <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry
+              textContentType="password" autoComplete="current-password" autoCapitalize="none" autoCorrect={false} maxLength={128}
+              hint="Only if you set a password on the website. No password? The emailed code above works instead." />
+            <Button label="Sign in" kind="secondary" busy={busy === 'password'}
+              disabled={!email.trim() || !password || Boolean(busy)}
+              onPress={() => run('password', async () => {
+                const problem = await signInPassword(email, password, server);
+                if (!problem) setPassword('');
+                return problem;
+              })} />
+          </View>
+        ) : (
+          <Text accessibilityRole="button" onPress={() => { setShowPassword(true); setError(null); }}
+            style={[type.body, { color: p.accent, fontWeight: '700' }]}>
+            Sign in with a password
+          </Text>
         )}
         <Text style={[type.small, { color: p.inkSoft }]}>
           No password to remember. The first sign-in can take up to a minute while the server wakes up. This phone stays signed in for 90 days.
