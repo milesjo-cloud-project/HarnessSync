@@ -7,15 +7,24 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 
 import {
-  AuthError, MAX_BATCH, parseDeviceLink, serverOrigin, signInWithCode, signOut, sync, type Connection,
+  AuthError, MAX_BATCH, createProfile, parseDeviceLink, serverOrigin, signInWithApple, signInWithCode, signInWithGoogle,
+  signOut, startEmailSignIn, sync, verifyEmailCode, type Connection,
 } from './api';
 import { entryProblem, isProjectStatus, isSent, localDate, withQueued } from './climbing';
 import { HIGH_POINTS } from './grades';
 import { sampleSnapshot } from './sample';
+import { Cancelled, appleSignIn, googleIdToken } from './social';
 import { EMPTY, clearAll, loadState, loadToken, saveState, saveToken, type Saved } from './storage';
-import type { Entry, QueuedChange, Snapshot } from './types';
+import type { Entry, QueuedChange, SignIn, Snapshot } from './types';
 
 type SyncState = { busy: boolean; error: string | null; needsReconnect: boolean };
+
+/** A new account that's signed in but still needs a climber name. Kept in memory only:
+ * if the app closes first, signing in again picks up where it left off. */
+export type PendingProfile = { server: string; token: string; suggestedName: string };
+
+/** Sign-in actions resolve to a message to show, or null when they worked (or were cancelled). */
+type Action = Promise<string | null>;
 
 type Store = Saved & {
   ready: boolean;
@@ -24,7 +33,14 @@ type Store = Saved & {
   notice: string | null;
   climbs: ReturnType<typeof withQueued>['climbs'];
   projects: ReturnType<typeof withQueued>['projects'];
-  signIn: (code: string, server: string) => Promise<string | null>;
+  pendingProfile: PendingProfile | null;
+  signIn: (code: string, server: string) => Action;
+  emailStart: (email: string, server: string) => Action;
+  emailVerify: (email: string, code: string, server: string) => Action;
+  signInGoogle: (server: string) => Action;
+  signInApple: (server: string) => Action;
+  chooseName: (name: string, showOnLeaderboard: boolean) => Action;
+  cancelPendingProfile: () => void;
   connect: (link: string) => Promise<string | null>;
   exploreSample: () => Promise<void>;
   disconnect: () => Promise<void>;
@@ -43,6 +59,7 @@ export function HarnessProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>({ busy: false, error: null, needsReconnect: false });
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingProfile, setPendingProfile] = useState<PendingProfile | null>(null);
   const token = useRef<string | null>(null);
   const latest = useRef<Saved>(EMPTY);
   const syncing = useRef(false);
@@ -124,17 +141,71 @@ export function HarnessProvider({ children }: { children: ReactNode }) {
     setSyncState({ busy: false, error: null, needsReconnect: false });
   }, [update]);
 
-  const signIn = useCallback(async (code: string, serverText: string) => {
+  /** Run one way of signing in against a server, then either start or ask for a name. */
+  const signInWith = useCallback(async (serverText: string, getSignIn: (server: string) => Promise<SignIn>) => {
     const server = serverOrigin(serverText);
     if (!server) return 'That server address isn’t right. It should start with https://';
     try {
-      const { token: newToken } = await signInWithCode(server, code);
-      await start({ server, token: newToken });
+      const result = await getSignIn(server);
+      if (result.needs_profile) {
+        setPendingProfile({ server, token: result.token, suggestedName: result.suggested_name });
+        return null;
+      }
+      setPendingProfile(null);
+      await start({ server, token: result.token });
       return null;
     } catch (error) {
+      if (error instanceof Cancelled) return null;
       return error instanceof Error ? error.message : 'Couldn’t sign in.';
     }
   }, [start]);
+
+  const signIn = useCallback((code: string, server: string) => signInWith(server, (s) => signInWithCode(s, code)), [signInWith]);
+
+  const emailStart = useCallback(async (email: string, serverText: string) => {
+    const server = serverOrigin(serverText);
+    if (!server) return 'That server address isn’t right. It should start with https://';
+    try {
+      await startEmailSignIn(server, email);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Couldn’t send the code.';
+    }
+  }, []);
+
+  const emailVerify = useCallback((email: string, code: string, server: string) =>
+    signInWith(server, (s) => verifyEmailCode(s, email, code)), [signInWith]);
+
+  const signInGoogle = useCallback((server: string) =>
+    signInWith(server, async (s) => signInWithGoogle(s, await googleIdToken())), [signInWith]);
+
+  const signInApple = useCallback((server: string) =>
+    signInWith(server, async (s) => {
+      const apple = await appleSignIn();
+      return signInWithApple(s, apple.identityToken, apple.nonce, apple.givenName);
+    }), [signInWith]);
+
+  const chooseName = useCallback(async (name: string, showOnLeaderboard: boolean) => {
+    const pending = pendingProfile;
+    if (!pending) return 'Sign in first.';
+    if (!name.trim()) return 'Pick a name other climbers will see.';
+    try {
+      const connection = { server: pending.server, token: pending.token };
+      await createProfile(connection, name, showOnLeaderboard);
+      await start(connection);
+      setPendingProfile(null);
+      return null;
+    } catch (error) {
+      if (error instanceof AuthError) setPendingProfile(null);
+      return error instanceof Error ? error.message : 'Couldn’t save your name.';
+    }
+  }, [pendingProfile, start]);
+
+  const cancelPendingProfile = useCallback(() => {
+    const pending = pendingProfile;
+    if (pending) signOut({ server: pending.server, token: pending.token });
+    setPendingProfile(null);
+  }, [pendingProfile]);
 
   const connect = useCallback(async (link: string) => {
     const connection = parseDeviceLink(link);
@@ -237,10 +308,12 @@ export function HarnessProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Store>(() => {
     const shown = withQueued(saved.snapshot?.climbs ?? [], saved.snapshot?.projects ?? [], saved.queue);
     return {
-      ...saved, ready, sync: syncState, notice, climbs: shown.climbs, projects: shown.projects,
-      signIn, connect, exploreSample, disconnect, logClimb, addTry, markSent, syncNow, dropQueued, clearNotice,
+      ...saved, ready, sync: syncState, notice, climbs: shown.climbs, projects: shown.projects, pendingProfile,
+      signIn, emailStart, emailVerify, signInGoogle, signInApple, chooseName, cancelPendingProfile,
+      connect, exploreSample, disconnect, logClimb, addTry, markSent, syncNow, dropQueued, clearNotice,
     };
-  }, [saved, ready, syncState, notice, signIn, connect, exploreSample, disconnect, logClimb, addTry, markSent,
+  }, [saved, ready, syncState, notice, pendingProfile, signIn, emailStart, emailVerify, signInGoogle, signInApple,
+    chooseName, cancelPendingProfile, connect, exploreSample, disconnect, logClimb, addTry, markSent,
     syncNow, dropQueued, clearNotice]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

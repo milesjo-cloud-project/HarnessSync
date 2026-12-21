@@ -84,11 +84,12 @@ def delete_account(user_id):
     with get_db() as conn:
         for table in (climbs, projects, project_tries, sessions, feedback, waitlist, support_locks, notification_outbox, offline_devices, offline_receipts, password_accounts):
             conn.execute(table.delete().where(table.c.user_id == user_id))
-        from harnesssync.db_store import app_ratings, app_sign_in_codes, goals, gym_members
+        from harnesssync.db_store import app_ratings, app_sign_in_codes, goals, gym_members, sign_in_identities
         conn.execute(app_ratings.delete().where(app_ratings.c.user_id == user_id))
         conn.execute(app_sign_in_codes.delete().where(app_sign_in_codes.c.user_id == user_id))
         conn.execute(goals.delete().where(goals.c.user_id == user_id))
         conn.execute(gym_members.delete().where(gym_members.c.user_id == user_id))
+        conn.execute(sign_in_identities.delete().where(sign_in_identities.c.user_id == user_id))
         conn.execute(profiles.delete().where(profiles.c.user_id == user_id))
 
 

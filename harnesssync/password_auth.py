@@ -1,6 +1,7 @@
-"""Verified email/password identities, independent of Google OAuth.
+"""Verified email identities: a code sent to the mailbox, with an optional password.
 
-Only a code delivered to the mailbox can create or reset its password. Existing
+A code delivered to the mailbox signs in (creating the account the first
+time), and is also the only way to create or reset a password. Existing
 profile keys are retained; knowing an email alone never grants its climbing log.
 """
 import hashlib
@@ -40,16 +41,22 @@ def _matches(password, encoded):
 
 
 def _code_hash(code):
-    return hashlib.sha256(code.strip().encode()).hexdigest()
+    # Spaces and dashes don't matter, so "1234 5678" and "1234-5678" both work.
+    return hashlib.sha256("".join(code.split()).replace("-", "").encode()).hexdigest()
+
+
+def _new_code():
+    """Eight digits: easy to type on a phone, and five guesses per code can't find it."""
+    return f"{secrets.randbelow(10 ** 8):08d}"
 
 
 def request_code(email, *, now=None):
-    """Send a single-use setup/reset code. Never returns or logs the code."""
+    """Send a single-use sign-in/setup/reset code. Never returns or logs the code."""
     email = normalize_email(email)
     now = int(time.time() if now is None else now)
     if not notifications.is_configured():
         raise ValueError("Account email delivery isn't configured yet. Please use the support link.")
-    code = secrets.token_hex(8)
+    code = _new_code()
     with get_db() as conn:
         lock_account(conn, "password:" + email)
         insert_once(conn, accounts, {"email": email})
@@ -59,14 +66,63 @@ def request_code(email, *, now=None):
         conn.execute(accounts.update().where(accounts.c.email == email).values(
             code_hash=_code_hash(code), code_expires=now + 600, code_attempts=0, last_sent=now))
     delivered = notifications.send_email(
-        "HarnessSync password verification",
+        f"{code} is your HarnessSync code",
         f"Your HarnessSync verification code is: {code}\n\n"
-        "It expires in 10 minutes. Use it only on HarnessSync to set your password. "
-        "If you didn't request it, ignore this email; your password has not changed.",
+        "It expires in 10 minutes. Type it into HarnessSync to sign in, or to set a password. "
+        "Never share it: HarnessSync will never ask you for it. "
+        "If you didn't ask for it, ignore this email; nothing about your account has changed.",
         recipient=email,
     )
     if not delivered:
         raise ValueError("We couldn't send the email. Please try again in a minute or use the support link.")
+
+
+def _check_code(conn, row, email, code, now):
+    """Whether the code is right. A wrong one uses up one of its five tries."""
+    if not (row and row["code_hash"] and row["code_expires"] > now and row["code_attempts"] < 5):
+        return False
+    if not isinstance(code, str) or not hmac.compare_digest(_code_hash(code), row["code_hash"]):
+        conn.execute(accounts.update().where(accounts.c.email == email).values(
+            code_attempts=row["code_attempts"] + 1))
+        return False
+    return True
+
+
+def _account_user_id(conn, row, email):
+    """The account this mailbox belongs to: already linked, an existing profile
+    with the same email (any letter case), or a new account keyed by the email."""
+    if row["user_id"]:
+        return row["user_id"]
+    existing = conn.execute(sa.select(profiles.c.user_id).where(
+        sa.func.lower(profiles.c.user_id) == email)).scalars().all()
+    if len(existing) > 1:
+        raise ValueError("Please contact support to connect this existing account.")
+    return existing[0] if existing else email
+
+
+def sign_in_with_code(email, code, *, now=None):
+    """Sign in (or sign up) with a code from request_code. No password needed.
+
+    Returns the same session as sign_in. Doesn't change the password or end
+    other sessions, and a new account still picks its display name afterwards.
+    """
+    email = normalize_email(email)
+    now = int(time.time() if now is None else now)
+    session = None
+    with get_db() as conn:
+        lock_account(conn, "password:" + email)
+        row = conn.execute(sa.select(accounts).where(accounts.c.email == email)).mappings().first()
+        if _check_code(conn, row, email, code, now):
+            user_id = _account_user_id(conn, row, email)
+            revision = row["revision"] or secrets.token_hex(32)
+            conn.execute(accounts.update().where(accounts.c.email == email).values(
+                user_id=user_id, revision=revision,
+                code_hash="", code_expires=0, code_attempts=0, failures=0, locked_until=0))
+            session = {"email": email, "user_id": user_id, "revision": revision,
+                       "expires": now + SESSION_SECONDS}
+    if not session:
+        raise ValueError("That code is wrong or has expired. Request a new code if needed.")
+    return session
 
 
 def set_password(email, code, password, *, now=None):
@@ -79,20 +135,12 @@ def set_password(email, code, password, *, now=None):
     with get_db() as conn:
         lock_account(conn, "password:" + email)
         row = conn.execute(sa.select(accounts).where(accounts.c.email == email)).mappings().first()
-        if row and row["code_hash"] and row["code_expires"] > now and row["code_attempts"] < 5:
-            valid = hmac.compare_digest(_code_hash(code), row["code_hash"])
-            if not valid:
-                conn.execute(accounts.update().where(accounts.c.email == email).values(
-                    code_attempts=row["code_attempts"] + 1))
-            else:
-                existing = conn.execute(sa.select(profiles.c.user_id).where(
-                    sa.func.lower(profiles.c.user_id) == email)).scalars().all()
-                if len(existing) > 1:
-                    raise ValueError("Please contact support to connect this existing account.")
-                user_id = row["user_id"] or (existing[0] if existing else email)
-                conn.execute(accounts.update().where(accounts.c.email == email).values(
-                    user_id=user_id, password_hash=encoded, revision=secrets.token_hex(32),
-                    code_hash="", code_expires=0, code_attempts=0, failures=0, locked_until=0))
+        valid = _check_code(conn, row, email, code, now)
+        if valid:
+            user_id = _account_user_id(conn, row, email)
+            conn.execute(accounts.update().where(accounts.c.email == email).values(
+                user_id=user_id, password_hash=encoded, revision=secrets.token_hex(32),
+                code_hash="", code_expires=0, code_attempts=0, failures=0, locked_until=0))
     if not valid:
         raise ValueError("Invalid or expired code. Request a new code if needed.")
 
@@ -120,13 +168,16 @@ def sign_in(email, password, *, now=None):
 
 
 def session_user(session, *, now=None):
-    """Server-side session state only; reset passwords invalidate prior sessions."""
+    """Server-side session state only; reset passwords invalidate prior sessions.
+    A revision is set by the first password or code sign-in, so a mailbox that
+    only requested a code has none and no session can match it."""
     now = int(time.time() if now is None else now)
     if not session or session.get("expires", 0) <= now:
         return None
     with get_db() as conn:
         row = conn.execute(sa.select(accounts).where(
             accounts.c.email == session.get("email"))).mappings().first()
-        if row and row["password_hash"] and hmac.compare_digest(row["revision"], session.get("revision", "")):
+        if (row and row["revision"] and row["user_id"]
+                and hmac.compare_digest(row["revision"], str(session.get("revision", "")))):
             return row["user_id"]
     return None

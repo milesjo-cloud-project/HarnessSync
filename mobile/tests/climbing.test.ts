@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  AuthError, OfflineError, RejectedError, cleanCode, parseDeviceLink, signInWithCode, sync, toOperation,
+  AuthError, OfflineError, RejectedError, cleanCode, cleanEmailCode, createProfile, looksLikeEmail, parseDeviceLink,
+  signInWithApple, signInWithCode, signInWithGoogle, startEmailSignIn, sync, toOperation, verifyEmailCode,
 } from '../src/lib/api.ts';
 import {
   bestGrade, describeChange, earnedStamps, entryProblem, formatDay, isSynced, pyramid, sendStyles, shiftDate, totals,
@@ -177,4 +178,56 @@ test('sync passes on skipped changes and project alerts', async () => {
   assert.deepEqual(result.skipped, [{ id: 's1', reason: 'That project is gone.' }]);
   assert.deepEqual(result.alerts, ['New high point!']);
   await assert.rejects(sync(connection, [], { fetchImpl: reply(409, { error: 'Finish your profile.' }) as typeof fetch }), RejectedError);
+});
+
+test('email sign-in: codes are 8 digits and the answer can ask for a name', async () => {
+  assert.equal(cleanEmailCode(' 1234 5678 '), '12345678');
+  assert.equal(cleanEmailCode('1234-5678'), '12345678');
+  assert.equal(cleanEmailCode('ABCD2345'), null);
+  assert.equal(looksLikeEmail('climber@example.test'), true);
+  assert.equal(looksLikeEmail('climber@'), false);
+  await assert.rejects(startEmailSignIn('https://example.test', 'nope'), RejectedError, 'checked before any request');
+
+  const calls: any[] = [];
+  const token = 'k'.repeat(43);
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    calls.push({ url, body: JSON.parse(String(init.body)) });
+    if (url.endsWith('/start')) return new Response(JSON.stringify({ sent: true }));
+    return new Response(JSON.stringify({ token, expires_at: '2027-03-18', account: null, needs_profile: true, suggested_name: '' }));
+  }) as typeof fetch;
+  await startEmailSignIn('https://example.test', ' new@example.test ', { fetchImpl });
+  const result = await verifyEmailCode('https://example.test', 'new@example.test', '1234 5678', { fetchImpl });
+  assert.deepEqual(calls.map((c) => c.url), ['https://example.test/api/v1/auth/email/start', 'https://example.test/api/v1/auth/email/verify']);
+  assert.deepEqual(calls[1].body, { email: 'new@example.test', code: '12345678' });
+  assert.equal(result.needs_profile, true);
+  assert.equal(result.account, null);
+  await assert.rejects(verifyEmailCode('https://example.test', 'new@example.test', '1234 5678', {
+    fetchImpl: reply(401, { error: 'wrong' }) as typeof fetch,
+  }), AuthError);
+  await assert.rejects(startEmailSignIn('https://example.test', 'new@example.test', {
+    fetchImpl: reply(400, { error: 'Wait a minute before requesting another code.' }) as typeof fetch,
+  }), RejectedError);
+});
+
+test('Google and Apple tokens go to the server, and a new account picks a name', async () => {
+  const calls: any[] = [];
+  const token = 'k'.repeat(43);
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    calls.push({ url, body: JSON.parse(String(init.body)), auth: (init.headers as any).Authorization });
+    if (url.endsWith('/profile')) return new Response(JSON.stringify({ account: { display_name: 'Robin', language: 'en', show_on_leaderboard: false } }));
+    return new Response(JSON.stringify({ token, expires_at: '2027-03-18', account: { display_name: 'Alex' }, needs_profile: false }));
+  }) as typeof fetch;
+  assert.equal((await signInWithGoogle('https://example.test', 'google-token', { fetchImpl })).account?.display_name, 'Alex');
+  await signInWithApple('https://example.test', 'apple-token', 'raw-nonce', 'Robin', { fetchImpl });
+  assert.deepEqual(calls[1].body, { identity_token: 'apple-token', nonce: 'raw-nonce', given_name: 'Robin' });
+  const account = await createProfile(connection, ' Robin ', false, { fetchImpl });
+  assert.equal(account.display_name, 'Robin');
+  assert.deepEqual(calls[2].body, { display_name: 'Robin', show_on_leaderboard: false });
+  assert.equal(calls[2].auth, `Bearer ${connection.token}`);
+  await assert.rejects(signInWithGoogle('https://example.test', 'x', {
+    fetchImpl: reply(404, { error: 'Google sign-in isn’t set up yet.' }) as typeof fetch,
+  }), RejectedError);
+  await assert.rejects(createProfile(connection, 'Taken', false, {
+    fetchImpl: reply(400, { error: 'That name is taken.' }) as typeof fetch,
+  }), RejectedError);
 });

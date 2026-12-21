@@ -37,7 +37,10 @@ def render_account(user_id, profile):
         elif password_auth_enabled():
             st.caption(tr("Signed in as {user}", user=user_id))
             if st.button(tr("Log out"), width="stretch"):
+                google = st.session_state.get("google_user")
                 st.session_state.clear()
+                if google:
+                    st.logout()
                 st.rerun()
 
         st.markdown("---")
@@ -46,8 +49,9 @@ def render_account(user_id, profile):
         if st.button(tr("Delete my account & data"), disabled=not confirm_delete, width="stretch"):
             delete_account(user_id)
             leaderboard_changed()
+            google = st.session_state.get("google_user")
             st.session_state.clear()
-            if auth_configured():
+            if auth_configured() or google:
                 st.logout()
             st.rerun()
 

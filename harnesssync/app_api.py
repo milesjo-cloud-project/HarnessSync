@@ -2,13 +2,21 @@
 
 Sign-in hands the app a bearer token. It is stored like an offline device
 connection (only its SHA-256 hash, in offline_devices), so "Revoke all offline
-device connections" on the web signs phones out too. Two ways to get one:
+device connections" on the web signs phones out too. Ways to get one:
 
-- a sign-in code: a signed-in climber taps "Get a sign-in code" under
+- an emailed code: the climber types their email, then the 8-digit code we
+  send there. This also creates the account the first time (sign-up);
+- Google or Apple: the phone hands us the provider's signed token, which is
+  checked here (see identity.py) and linked to the account with that email;
+- a web sign-in code: a signed-in climber taps "Get a sign-in code" under
   More > Phone App and types the code into the app. Codes are single use,
   expire after 10 minutes and are stored only as a hash;
 - email and password, only when the web app itself runs in password mode
   (HARNESSSYNC_AUTH_MODE=password), using the same accounts and lockouts.
+
+A brand-new account has no profile yet. Its sign-in answer says
+needs_profile, and the token only works for POST /api/v1/profile (choosing a
+display name) until that's done.
 
 Every read and write is scoped to the token's account. A record id from the
 phone can never reach another climber's rows.
@@ -85,13 +93,23 @@ def create_sign_in_code(user_id):
     return format_code(code)
 
 
-def _issue_token(conn, user_id):
+def _issue_token(conn, user_id, suggested_name=""):
+    """A new 90-day token. For an account without a profile yet, account is
+    None and needs_profile is true; the phone then asks for a display name."""
+    from harnesssync.profile_manager import DISPLAY_NAME_MAX
     token = secrets.token_urlsafe(32)
     expires = _now() + timedelta(days=TOKEN_DAYS)
     conn.execute(offline_devices.insert().values(
         token_hash=_hash(token), user_id=user_id, expires_at=expires.isoformat(),
     ))
-    return {"token": token, "expires_at": expires.isoformat(timespec="seconds"), "account": _account(conn, user_id)}
+    has_profile = conn.execute(sa.select(profiles.c.user_id).where(profiles.c.user_id == user_id)).first()
+    suggested = suggested_name.strip()[:DISPLAY_NAME_MAX] if isinstance(suggested_name, str) else ""
+    return {
+        "token": token, "expires_at": expires.isoformat(timespec="seconds"),
+        "account": _account(conn, user_id) if has_profile else None,
+        "needs_profile": not has_profile,
+        "suggested_name": "" if has_profile else suggested,
+    }
 
 
 def _account(conn, user_id):
@@ -132,9 +150,86 @@ def password_sign_in(email, password):
     if not session or not session.get("user_id"):
         raise SignInRefused("Email or password is incorrect. After repeated attempts, wait 15 minutes.")
     with get_db() as conn:
-        if not conn.execute(sa.select(profiles.c.user_id).where(profiles.c.user_id == session["user_id"])).first():
-            raise NeedsProfile("Finish setting up your account on the HarnessSync website first.")
         return _issue_token(conn, session["user_id"])
+
+
+def start_email_sign_in(email):
+    """Email a sign-in code. The same step signs up a new climber."""
+    from harnesssync import password_auth
+    if not isinstance(email, str):
+        raise ValueError("Enter a valid email address.")
+    password_auth.request_code(email)
+    return {"sent": True, "expires_in_minutes": 10}
+
+
+def email_sign_in(email, code):
+    from harnesssync import password_auth
+    if not isinstance(email, str) or not isinstance(code, str) or len(code) > 32:
+        raise SignInRefused("That code is wrong or has expired. Request a new code if needed.")
+    try:
+        session = password_auth.sign_in_with_code(email, code)
+    except ValueError as error:
+        raise SignInRefused(str(error)) from None
+    with get_db() as conn:
+        return _issue_token(conn, session["user_id"])
+
+
+def google_sign_in(id_token):
+    from harnesssync import identity
+    found = identity.verify_google(id_token)
+    user_id = identity.link(found)
+    with get_db() as conn:
+        return _issue_token(conn, user_id, found["name"])
+
+
+def apple_sign_in(identity_token, nonce, given_name=""):
+    """given_name comes from the phone (Apple only shares it on the very first
+    sign-in) and is only ever a suggestion for the display name."""
+    from harnesssync import identity
+    found = identity.verify_apple(identity_token, nonce)
+    user_id = identity.link(found)
+    with get_db() as conn:
+        return _issue_token(conn, user_id, given_name if isinstance(given_name, str) else "")
+
+
+def _token_user(conn, token):
+    """The token's account, whether or not it has a profile yet."""
+    if not isinstance(token, str) or not 20 <= len(token) <= 100:
+        raise DeviceUnauthorized("Sign in again.")
+    user_id = conn.execute(sa.select(offline_devices.c.user_id).where(
+        offline_devices.c.token_hash == _hash(token),
+        offline_devices.c.expires_at > _now().isoformat(),
+    )).scalar_one_or_none()
+    if not user_id:
+        raise DeviceUnauthorized("Sign in again.")
+    return user_id
+
+
+def create_profile(token, display_name, show_on_leaderboard=False, language=None):
+    """Finish a new account from the phone: pick the name other climbers see.
+    An account that already has a profile is left as it is."""
+    from harnesssync.i18n import LANGUAGES
+    from harnesssync.profile_manager import DISPLAY_NAME_MAX, display_name_taken, save_profile, set_language
+    if not isinstance(display_name, str) or not isinstance(show_on_leaderboard, bool):
+        raise ValueError("Invalid request.")
+    if language is not None and (not isinstance(language, str) or language not in LANGUAGES):
+        raise ValueError("Unsupported language.")
+    with get_db() as conn:
+        user_id = _token_user(conn, token)
+        if conn.execute(sa.select(profiles.c.user_id).where(profiles.c.user_id == user_id)).first():
+            return {"account": _account(conn, user_id)}
+    name = " ".join(display_name.split())
+    if not name:
+        raise ValueError("Pick a name other climbers will see.")
+    if len(name) > DISPLAY_NAME_MAX:
+        raise ValueError(f"Keep your name to {DISPLAY_NAME_MAX} characters.")
+    if display_name_taken(name, exclude_user_id=user_id):
+        raise ValueError("That name is taken. Try another.")
+    save_profile(user_id, name, show_on_leaderboard)
+    if language is not None:
+        set_language(user_id, language)
+    with get_db() as conn:
+        return {"account": _account(conn, user_id)}
 
 
 def sign_out(token):

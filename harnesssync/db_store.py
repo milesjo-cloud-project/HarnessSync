@@ -201,6 +201,19 @@ password_accounts = sa.Table(
     sa.Column("locked_until", sa.BigInteger, nullable=False, server_default="0"),
 )
 
+# One row per Google or Apple account that has signed in, pointing at the
+# HarnessSync account (user_id) it belongs to. The first sign-in links it by
+# its verified email, so an existing climber keeps their log. A new table, so
+# create_all adds it on start-up without touching existing data.
+sign_in_identities = sa.Table(
+    "sign_in_identities", metadata,
+    sa.Column("provider", sa.String(20), primary_key=True),
+    sa.Column("subject", sa.String(255), primary_key=True),
+    sa.Column("user_id", sa.String(320), nullable=False, index=True),
+    sa.Column("email", sa.String(254), nullable=False, server_default=""),
+    sa.Column("created_at", sa.String(32), nullable=False),
+)
+
 # Gyms that run a HarnessSync pilot. Added by the owner only; climbers pick one.
 gyms = sa.Table(
     "gyms", metadata,

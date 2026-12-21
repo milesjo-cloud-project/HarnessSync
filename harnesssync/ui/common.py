@@ -28,6 +28,25 @@ def password_auth_enabled():
     return os.environ.get("HARNESSSYNC_AUTH_MODE", "").lower() == "password"
 
 
+def google_web_sign_in_configured():
+    """"Continue with Google" next to email sign-in (password mode).
+
+    Needs a named provider in the secrets file: [auth] with redirect_uri and
+    cookie_secret, plus [auth.google] with client_id, client_secret and
+    server_metadata_url. Old top-level [auth] Google settings from the
+    Streamlit Cloud days are ignored here on purpose, so a stale client
+    can't put a broken button on the sign-in page.
+    """
+    if not password_auth_enabled():
+        return False
+    auth = _secret_section("auth")
+    google = auth.get("google") if hasattr(auth, "get") else None
+    return bool(
+        hasattr(google, "get") and google.get("client_id") and google.get("client_secret")
+        and auth.get("redirect_uri") and auth.get("cookie_secret")
+    )
+
+
 def email_is_verified(claim):
     """Whether the provider vouched for the email address it handed us.
 
