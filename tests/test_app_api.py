@@ -114,18 +114,14 @@ def test_password_sign_in_is_off_unless_password_mode(client, monkeypatch):
     assert right.status_code == 200 and right.json()["account"]["display_name"] == "Alex"
 
 
-def test_password_account_without_profile_picks_a_name_on_the_phone(client, monkeypatch):
+def test_password_account_without_profile_is_named_and_signed_in(client, monkeypatch):
     monkeypatch.setenv("HARNESSSYNC_AUTH_MODE", "password")
     monkeypatch.setattr("harnesssync.password_auth.sign_in", lambda email, password: {"user_id": "fictional:new"})
     response = client.post("/api/v1/auth/password", json={"email": "new@example.test", "password": "x" * 12})
     assert response.status_code == 200
     body = response.json()
-    assert body["needs_profile"] is True and body["account"] is None
-    # Until a name is chosen, the token can't read or sync anything.
-    assert client.get("/api/v1/me", headers=auth(body["token"])).status_code == 401
-    made = client.post("/api/v1/profile", headers=auth(body["token"]), json={"display_name": "Newcomer"})
-    assert made.status_code == 200 and made.json()["account"]["display_name"] == "Newcomer"
-    assert client.get("/api/v1/me", headers=auth(body["token"])).json()["display_name"] == "Newcomer"
+    assert body["needs_profile"] is False and body["account"]["display_name"].startswith("Climber ")
+    assert client.get("/api/v1/me", headers=auth(body["token"])).status_code == 200
 
 
 def test_sign_out_and_web_revoke_turn_tokens_off(client):

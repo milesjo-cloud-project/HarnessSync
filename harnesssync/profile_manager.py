@@ -6,6 +6,7 @@ another account's rows - even with a guessed record id.
 """
 
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 
 import sqlalchemy as sa
@@ -56,6 +57,27 @@ def display_name_taken(display_name, exclude_user_id=None):
         query = query.where(profiles.c.user_id != exclude_user_id)
     with get_db() as conn:
         return conn.execute(query).first() is not None
+
+
+def create_profile_if_missing(user_id, suggested_name=""):
+    """Give a new account a climber name straight away, so signing up is one step.
+
+    Uses the name Google or Apple suggested when it's free, otherwise
+    "<name or Climber> 1234". The leaderboard stays off, so nobody sees the
+    name until the climber opts in, and they can change it any time.
+    Returns the profile's display name, or None if one already existed.
+    """
+    if get_profile(user_id) is not None:
+        return None
+    base = _clean(suggested_name, DISPLAY_NAME_MAX - 5) or "Climber"
+    candidates = ([base] if base != "Climber" else []) + [
+        f"{base} {secrets.randbelow(9000) + 1000}" for _ in range(10)]
+    name = next((c for c in candidates if not display_name_taken(c)), f"Climber {secrets.token_hex(4)}")
+    with get_db() as conn:
+        if conn.execute(sa.select(profiles.c.user_id).where(profiles.c.user_id == user_id)).first():
+            return None
+    save_profile(user_id, name, False)
+    return name
 
 
 def save_profile(user_id, display_name, show_on_leaderboard=False):

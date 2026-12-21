@@ -3,9 +3,11 @@ import streamlit as st
 from harnesssync.ui.language import tr
 from harnesssync.ui.language import current_language, render_language_selector, english_notice
 
-from harnesssync.profile_manager import get_profile, save_profile, set_language, display_name_taken, DISPLAY_NAME_MAX
+from harnesssync.profile_manager import (
+    get_profile, save_profile, set_language, display_name_taken, create_profile_if_missing, DISPLAY_NAME_MAX,
+)
 from harnesssync.ui import dashboard, feedback, guide, gym_reports, leaderboard, log_climb, phone_app, projects, rate_app, sidebar
-from harnesssync.ui.common import auth_configured, dev_mode, email_is_verified, render_safely, show_flash, password_auth_enabled
+from harnesssync.ui.common import auth_configured, dev_mode, email_is_verified, flash, render_safely, show_flash, password_auth_enabled
 from harnesssync.support_config import HELP_URL
 from harnesssync.ui.landing_redirect import send_new_visitors_to_landing
 
@@ -88,6 +90,14 @@ def render_page():
         if dev_mode() and not auth_configured() and not password_auth_enabled():
             save_profile(user_id, suggested_name)
             profile = get_profile(user_id)
+        elif password_auth_enabled():
+            # Sign-up is just the email code (or Google): no name form in the way.
+            name = create_profile_if_missing(user_id, suggested_name)
+            set_language(user_id, current_language())
+            profile = get_profile(user_id)
+            if name:
+                flash("success", tr("Welcome to HarnessSync! You're {name} for now. Change it under your name in the sidebar.",
+                                    name=name))
         else:
             render_language_selector()
             render_onboarding(user_id, suggested_name)

@@ -14,9 +14,10 @@ device connections" on the web signs phones out too. Ways to get one:
 - email and password, only when the web app itself runs in password mode
   (HARNESSSYNC_AUTH_MODE=password), using the same accounts and lockouts.
 
-A brand-new account has no profile yet. Its sign-in answer says
-needs_profile, and the token only works for POST /api/v1/profile (choosing a
-display name) until that's done.
+A brand-new account gets a climber name at sign-in (the Google or Apple
+first name when free, otherwise "Climber 1234"), so signing up is one step.
+needs_profile and POST /api/v1/profile remain for an account without a
+profile, which a token can't sync until it has one.
 
 Every read and write is scoped to the token's account. A record id from the
 phone can never reach another climber's rows.
@@ -93,9 +94,17 @@ def create_sign_in_code(user_id):
     return format_code(code)
 
 
+def _new_account_profile(user_id, suggested_name=""):
+    """Sign-up is one step: a new account gets a climber name right away
+    (see profile_manager.create_profile_if_missing). Call before _issue_token."""
+    from harnesssync.profile_manager import create_profile_if_missing
+    create_profile_if_missing(user_id, suggested_name if isinstance(suggested_name, str) else "")
+
+
 def _issue_token(conn, user_id, suggested_name=""):
-    """A new 90-day token. For an account without a profile yet, account is
-    None and needs_profile is true; the phone then asks for a display name."""
+    """A new 90-day token. needs_profile is true only for an account without a
+    profile (no longer made by sign-in, which names new accounts itself); the
+    phone then asks for a display name."""
     from harnesssync.profile_manager import DISPLAY_NAME_MAX
     token = secrets.token_urlsafe(32)
     expires = _now() + timedelta(days=TOKEN_DAYS)
@@ -149,6 +158,7 @@ def password_sign_in(email, password):
     session = password_auth.sign_in(email, password)
     if not session or not session.get("user_id"):
         raise SignInRefused("Email or password is incorrect. After repeated attempts, wait 15 minutes.")
+    _new_account_profile(session["user_id"])
     with get_db() as conn:
         return _issue_token(conn, session["user_id"])
 
@@ -170,6 +180,7 @@ def email_sign_in(email, code):
         session = password_auth.sign_in_with_code(email, code)
     except ValueError as error:
         raise SignInRefused(str(error)) from None
+    _new_account_profile(session["user_id"])
     with get_db() as conn:
         return _issue_token(conn, session["user_id"])
 
@@ -178,6 +189,7 @@ def google_sign_in(id_token):
     from harnesssync import identity
     found = identity.verify_google(id_token)
     user_id = identity.link(found)
+    _new_account_profile(user_id, found["name"])
     with get_db() as conn:
         return _issue_token(conn, user_id, found["name"])
 
@@ -188,6 +200,7 @@ def apple_sign_in(identity_token, nonce, given_name=""):
     from harnesssync import identity
     found = identity.verify_apple(identity_token, nonce)
     user_id = identity.link(found)
+    _new_account_profile(user_id, given_name if isinstance(given_name, str) else "")
     with get_db() as conn:
         return _issue_token(conn, user_id, given_name if isinstance(given_name, str) else "")
 
