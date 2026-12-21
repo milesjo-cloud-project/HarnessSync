@@ -1,10 +1,18 @@
 """HTTP routes for the phone app's JSON API, under /api/v1. Bearer tokens only, no cookies.
 
+GET  /api/v1                                                   -> API version and which sign-ins are on
+POST /api/v1/auth/email/start  {"email": ...}                   -> emails an 8-digit code (also signs up)
+POST /api/v1/auth/email/verify {"email": ..., "code": ...}      -> token
+POST /api/v1/auth/google       {"id_token": ...}                -> token
+POST /api/v1/auth/apple        {"identity_token": ..., "nonce": ..., "given_name"?} -> token
 POST /api/v1/auth/code       {"code": "ABCD-2345"}            -> token
 POST /api/v1/auth/password   {"email": ..., "password": ...}  -> token (password mode only)
+POST /api/v1/profile         {"display_name": ..., "show_on_leaderboard"?, "language"?} -> account (new accounts)
 POST /api/v1/auth/sign-out                                     -> turns this token off
 GET  /api/v1/me                                                -> display name and language
 POST /api/v1/sync            {"operations": [...], "language"?} -> receipts and the climber's log
+
+Every sign-in answers {token, expires_at, account, needs_profile, suggested_name}.
 """
 
 import json
@@ -15,7 +23,7 @@ import anyio
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from harnesssync import app_api
+from harnesssync import app_api, identity
 from harnesssync.offline_manager import DeviceUnauthorized
 
 HEADERS = {
@@ -86,6 +94,12 @@ async def _run(call, *args):
         return JSONResponse(await anyio.to_thread.run_sync(call, *args), headers=HEADERS)
     except DeviceUnauthorized:
         return _error("Your sign-in has expired or was turned off. Sign in again.", 401)
+    except identity.ProviderOff as error:
+        return _error(str(error), 404)
+    except identity.IdentityRefused as error:
+        return _error(str(error), 401)
+    except identity.ProviderUnavailable as error:
+        return _error(str(error), 503)
     except app_api.PasswordSignInOff as error:
         return _error(str(error), 404)
     except app_api.NeedsProfile as error:
@@ -122,6 +136,50 @@ async def sign_in_with_password(request):
     return await _run(app_api.password_sign_in, payload.get("email"), payload.get("password"))
 
 
+async def _sign_in(request, keys, call, *names):
+    """Shared by every sign-in route: rate limit, read the body, run the call."""
+    if not sign_in_limiter.allow(_client(request)):
+        return _error("Too many tries. Wait a few minutes and try again.", 429)
+    try:
+        payload = await _json(request, keys)
+    except OverflowError:
+        return _error("Request too large.", 413)
+    except ValueError:
+        return _error("Invalid request.", 400)
+    return await _run(call, *(payload.get(name) for name in names))
+
+
+async def start_email_sign_in(request):
+    return await _sign_in(request, {"email"}, app_api.start_email_sign_in, "email")
+
+
+async def email_sign_in(request):
+    return await _sign_in(request, {"email", "code"}, app_api.email_sign_in, "email", "code")
+
+
+async def google_sign_in(request):
+    return await _sign_in(request, {"id_token"}, app_api.google_sign_in, "id_token")
+
+
+async def apple_sign_in(request):
+    return await _sign_in(request, {"identity_token", "nonce", "given_name"}, app_api.apple_sign_in,
+                          "identity_token", "nonce", "given_name")
+
+
+async def create_profile(request):
+    token = _token(request)
+    if not token:
+        return _error("Sign in to HarnessSync.", 401)
+    try:
+        payload = await _json(request, {"display_name", "show_on_leaderboard", "language"})
+    except OverflowError:
+        return _error("Request too large.", 413)
+    except ValueError:
+        return _error("Invalid request.", 400)
+    return await _run(app_api.create_profile, token, payload.get("display_name"),
+                      payload.get("show_on_leaderboard", False), payload.get("language"))
+
+
 async def sign_out(request):
     token = _token(request)
     if token:
@@ -154,16 +212,38 @@ async def sync(request):
     return await _run(app_api.synchronize, token, payload["operations"], payload.get("language"))
 
 
+def _email_codes_on():
+    try:
+        from harnesssync import notifications
+        return notifications.is_configured()
+    except Exception:
+        return False
+
+
 async def version(request):
-    return JSONResponse({"api": app_api.API_VERSION,
-                         "password_sign_in": app_api.password_sign_in_enabled()}, headers=HEADERS)
+    """Which sign-in buttons the phone should show. Client IDs aren't secret,
+    but none are sent: the app is built with its own."""
+    return JSONResponse({
+        "api": app_api.API_VERSION,
+        "password_sign_in": app_api.password_sign_in_enabled(),
+        "sign_in": {
+            "email": _email_codes_on(),
+            "google": bool(identity.google_client_ids()),
+            "apple": bool(identity.apple_audiences()),
+        },
+    }, headers=HEADERS)
 
 
 routes = [
     Route("/api/v1", version, methods=["GET"]),
+    Route("/api/v1/auth/email/start", start_email_sign_in, methods=["POST"]),
+    Route("/api/v1/auth/email/verify", email_sign_in, methods=["POST"]),
+    Route("/api/v1/auth/google", google_sign_in, methods=["POST"]),
+    Route("/api/v1/auth/apple", apple_sign_in, methods=["POST"]),
     Route("/api/v1/auth/code", sign_in_with_code, methods=["POST"]),
     Route("/api/v1/auth/password", sign_in_with_password, methods=["POST"]),
     Route("/api/v1/auth/sign-out", sign_out, methods=["POST"]),
+    Route("/api/v1/profile", create_profile, methods=["POST"]),
     Route("/api/v1/me", me, methods=["GET"]),
     Route("/api/v1/sync", sync, methods=["POST"]),
 ]

@@ -1,5 +1,8 @@
 # Email/password accounts
 
+Sign-in now also takes an emailed code with no password, and Google or Apple;
+see [sign-in setup](sign-in-setup.md). Everything below still applies.
+
 Password mode replaces the Google button with private email/password accounts.
 It is opt-in so deploying this code does not unexpectedly change existing sign-in.
 

@@ -8,3 +8,5 @@ sqlalchemy>=2.0,<3
 psycopg[binary]>=3.2,<4
 tzdata
 starlette>=1.0,<2
+# Checks Google and Apple sign-in tokens (signature, audience, expiry)
+PyJWT[crypto]>=2.8,<3

@@ -5,7 +5,7 @@
 // A device link from More > Phone App (the offline page's link) still works:
 // its token is accepted by /api/v1 too.
 
-import type { QueuedChange, SignIn, SyncResult } from './types.ts';
+import type { Account, QueuedChange, SignIn, SyncResult } from './types.ts';
 
 export type Connection = { server: string; token: string };
 
@@ -79,19 +79,90 @@ async function call(url: string, init: RequestInit, options: Options): Promise<{
   return { status: response.status, ok: response.ok, body: body ?? {} };
 }
 
+function post(url: string, payload: unknown, options: Options) {
+  return call(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  }, options);
+}
+
+/** Read any sign-in answer. Every sign-in route returns the same shape. */
+function toSignIn({ status, ok, body }: { status: number; ok: boolean; body: any }, refused: string): SignIn {
+  if (status === 401) throw new AuthError(body.error ?? refused);
+  if (status === 400 || status === 404 || status === 429) throw new RejectedError(body.error ?? 'That didn’t work. Try again in a few minutes.');
+  const needsProfile = body.needs_profile === true;
+  if (!ok || typeof body.token !== 'string' || !TOKEN.test(body.token) || (!needsProfile && !body.account)) {
+    throw new OfflineError(body.error ?? 'HarnessSync is unavailable right now. Try again in a minute.');
+  }
+  return {
+    token: body.token,
+    expires_at: body.expires_at,
+    account: needsProfile ? null : body.account,
+    needs_profile: needsProfile,
+    suggested_name: typeof body.suggested_name === 'string' ? body.suggested_name : '',
+  };
+}
+
 /** Swap a sign-in code from the web app for a token. */
 export async function signInWithCode(server: string, code: string, options: Options = {}): Promise<SignIn> {
   const cleaned = cleanCode(code);
   if (!cleaned) throw new AuthError('Codes have 8 letters and numbers, like ABCD-2345.');
-  const { status, ok, body } = await call(`${server}/api/v1/auth/code`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: cleaned }),
+  return toSignIn(await post(`${server}/api/v1/auth/code`, { code: cleaned }, options),
+    'That code has expired or was already used.');
+}
+
+/** A rough check before sending; the server does the real one. */
+export function looksLikeEmail(text: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text.trim());
+}
+
+/** Email codes are 8 digits. Spaces and dashes don't matter. */
+export function cleanEmailCode(text: string): string | null {
+  const code = text.replace(/[\s-]/g, '');
+  return /^\d{8}$/.test(code) ? code : null;
+}
+
+/** Email an 8-digit code. For a new email this is also how an account is made. */
+export async function startEmailSignIn(server: string, email: string, options: Options = {}): Promise<void> {
+  if (!looksLikeEmail(email)) throw new RejectedError('Enter your email address, like you@example.com.');
+  const { status, ok, body } = await post(`${server}/api/v1/auth/email/start`, { email: email.trim() }, options);
+  if (status === 400 || status === 429) throw new RejectedError(body.error ?? 'Wait a minute, then try again.');
+  if (!ok || body.sent !== true) throw new OfflineError(body.error ?? 'HarnessSync is unavailable right now. Try again in a minute.');
+}
+
+export async function verifyEmailCode(server: string, email: string, code: string, options: Options = {}): Promise<SignIn> {
+  const cleaned = cleanEmailCode(code);
+  if (!cleaned) throw new AuthError('The code is 8 numbers, like 1234 5678.');
+  return toSignIn(await post(`${server}/api/v1/auth/email/verify`, { email: email.trim(), code: cleaned }, options),
+    'That code is wrong or has expired. Ask for a new one.');
+}
+
+export async function signInWithGoogle(server: string, idToken: string, options: Options = {}): Promise<SignIn> {
+  return toSignIn(await post(`${server}/api/v1/auth/google`, { id_token: idToken }, options),
+    'Google sign-in didn’t work. Try again.');
+}
+
+/** nonce is the raw value; Apple was given its SHA-256. */
+export async function signInWithApple(
+  server: string, identityToken: string, nonce: string, givenName: string, options: Options = {},
+): Promise<SignIn> {
+  return toSignIn(await post(`${server}/api/v1/auth/apple`,
+    { identity_token: identityToken, nonce, given_name: givenName }, options),
+    'Sign in with Apple didn’t work. Try again.');
+}
+
+/** Finish a new account: the name other climbers see. */
+export async function createProfile(
+  connection: Connection, displayName: string, showOnLeaderboard: boolean, options: Options = {},
+): Promise<Account> {
+  const { status, ok, body } = await call(`${connection.server}/api/v1/profile`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${connection.token}` },
+    body: JSON.stringify({ display_name: displayName.trim(), show_on_leaderboard: showOnLeaderboard }),
   }, options);
-  if (status === 401) throw new AuthError(body.error ?? 'That code has expired or was already used.');
-  if (status === 429) throw new RejectedError(body.error ?? 'Too many tries. Wait a few minutes.');
-  if (!ok || typeof body.token !== 'string' || !TOKEN.test(body.token) || !body.account) {
-    throw new OfflineError(body.error ?? 'HarnessSync is unavailable right now. Try again in a minute.');
-  }
-  return { token: body.token, expires_at: body.expires_at, account: body.account };
+  if (status === 401) throw new AuthError(body.error ?? 'Your sign-in expired. Sign in again.');
+  if (status === 400) throw new RejectedError(body.error ?? 'Try another name.');
+  if (!ok || !body.account) throw new OfflineError(body.error ?? 'HarnessSync is unavailable right now. Try again in a minute.');
+  return body.account;
 }
 
 /** Turn this phone's token off on the server. Best effort: signing out on the phone works offline too. */

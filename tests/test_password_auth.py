@@ -125,7 +125,7 @@ def test_password_ui_sign_in_onboarding_logout_and_no_google(mailbox, monkeypatc
     app.run()
     assert not app.exception
     assert not app.tabs
-    assert not any(b.label == "Sign in with Google" for b in app.button)
+    assert not any(b.label in {"Sign in with Google", "Continue with Google"} for b in app.button)
     next(w for w in app.text_input if w.label == "Email").set_value("alex@example.com")
     next(w for w in app.text_input if w.label == "Password").set_value(PASSWORD)
     next(b for b in app.button if b.label == "Sign in").click().run()
@@ -172,3 +172,80 @@ def test_verification_mail_goes_to_user_instead_of_support_inbox(monkeypatch):
         args = smtp.return_value.__enter__.return_value.sendmail.call_args.args
         assert args[1] == ["alex@example.com"]
         assert "To: alex@example.com" in args[2]
+
+
+def test_email_code_signs_up_and_signs_in_without_a_password(mailbox):
+    code = code_for(mailbox, "new@example.com")
+    assert re.fullmatch(r"\d{8}", code)
+    assert code in mailbox[-1][0]
+    session = auth.sign_in_with_code("NEW@example.com", f"{code[:4]} {code[4:]}", now=NOW)
+    assert auth.session_user(session, now=NOW) == "new@example.com"
+    # Single use, and no password was set along the way.
+    with pytest.raises(ValueError, match="wrong or has expired"):
+        auth.sign_in_with_code("new@example.com", code, now=NOW)
+    assert auth.sign_in("new@example.com", PASSWORD, now=NOW) is None
+    # A later code sign-in keeps earlier sessions working.
+    later = auth.sign_in_with_code("new@example.com", code_for(mailbox, "new@example.com", NOW + 61), now=NOW + 61)
+    assert auth.session_user(session, now=NOW + 61) and auth.session_user(later, now=NOW + 61)
+
+
+def test_email_code_keeps_an_existing_google_account(mailbox):
+    pm.save_profile("Alex@Example.com", "Alex")
+    pm.log_climb("Alex@Example.com", "Boulder", "V3", "Sent", "2026-01-01")
+    session = auth.sign_in_with_code("alex@example.com", code_for(mailbox), now=NOW)
+    assert session["user_id"] == "Alex@Example.com"
+    assert len(pm.get_climbs(session["user_id"])) == 1
+
+
+def test_email_code_guesses_are_limited(mailbox):
+    code = code_for(mailbox)
+    for _ in range(5):
+        with pytest.raises(ValueError):
+            auth.sign_in_with_code("alex@example.com", "00000000" if code != "00000000" else "11111111", now=NOW)
+    with pytest.raises(ValueError):
+        auth.sign_in_with_code("alex@example.com", code, now=NOW)
+    with pytest.raises(ValueError):
+        auth.sign_in_with_code("alex@example.com", code_for(mailbox, now=NOW + 61), now=NOW + 661)
+
+
+def test_requesting_a_code_alone_signs_nobody_in(mailbox):
+    code_for(mailbox)
+    fake = {"email": "alex@example.com", "user_id": "", "revision": "", "expires": NOW + 100}
+    assert auth.session_user(fake, now=NOW) is None
+
+
+def test_email_code_ui_makes_an_account(mailbox, monkeypatch):
+    monkeypatch.setenv("HARNESSSYNC_AUTH_MODE", "password")
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "streamlit_app.py"), default_timeout=30)
+    app.secrets["auth"] = {}
+    app.secrets["email"] = {}
+    app.query_params["from"] = "site"
+    app.run()
+    assert not app.exception
+    next(w for w in app.text_input if w.label == "Your email").set_value("new@example.com")
+    next(b for b in app.button if b.label == "Email me a sign-in code").click().run()
+    assert not app.exception
+    code = re.search(r"code is: (\d+)", mailbox[-1][0])[1]
+    next(w for w in app.text_input if w.label == "8-digit code").set_value(code)
+    next(b for b in app.button if b.label == "Continue").click().run()
+    assert not app.exception
+    next(w for w in app.text_input if w.label == "Display name").set_value("Fictional Newcomer")
+    next(b for b in app.button if b.label == "Continue").click().run()
+    assert not app.exception
+    assert app.tabs
+    assert pm.get_profile("new@example.com")["display_name"] == "Fictional Newcomer"
+
+
+def test_google_button_needs_a_named_google_provider(mailbox, monkeypatch):
+    monkeypatch.setenv("HARNESSSYNC_AUTH_MODE", "password")
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "streamlit_app.py"), default_timeout=30)
+    app.secrets["auth"] = {
+        "redirect_uri": "https://fictional.example/oauth2callback", "cookie_secret": "fictional",
+        "google": {"client_id": "fictional-client", "client_secret": "fictional-secret",
+                   "server_metadata_url": "https://accounts.google.com/.well-known/openid-configuration"},
+    }
+    app.secrets["email"] = {}
+    app.query_params["from"] = "site"
+    app.run()
+    assert not app.exception
+    assert any(b.label == "Continue with Google" for b in app.button)

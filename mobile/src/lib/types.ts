@@ -74,4 +74,12 @@ export type SyncResult = {
   snapshot: Snapshot;
 };
 
-export type SignIn = { token: string; expires_at: string; account: Account };
+/** What every sign-in returns. A brand-new account has no profile yet: account is
+ * null, needs_profile is true, and the phone asks for a climber name next. */
+export type SignIn = {
+  token: string;
+  expires_at: string;
+  account: Account | null;
+  needs_profile: boolean;
+  suggested_name: string;
+};

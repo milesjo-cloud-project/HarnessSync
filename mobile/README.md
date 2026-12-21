@@ -85,24 +85,31 @@ using a Google service account key added on the Expo website (never in this repo
 ## Signing in
 
 The app talks to the server's JSON API under `/api/v1` (see
-`harnesssync/app_api_routes.py`):
+`harnesssync/app_api_routes.py`). On the first screen a climber can:
 
-1. Sign in on the HarnessSync website.
-2. Go to **More > Phone App** and press **Get a sign-in code**.
-3. Type the 8-character code into the app within 10 minutes. Each code works once.
+- **Continue with Apple** (iPhone only),
+- **Continue with Google** (only in builds made with Google client IDs, see below),
+- or type their **email**, then the 8-digit code we email them. No password.
+
+Any of these makes the account the first time; the climber then picks a climber
+name in the app. An existing climber who uses the same email lands in their own
+log, whichever way they sign in. The older ways still work under **Other ways**:
+a sign-in code from **More > Phone App** on the website, or a phone link.
 
 The app then holds a sign-in that lasts 90 days, in the phone's secure storage.
-**Revoke all offline device connections** on the same web page signs every phone
-out, and so does **Sign out of this phone** in the app. A phone link from the
-offline logger still works too (under **Other ways** on the sign-in screen).
-The server must have `HARNESSSYNC_OFFLINE_ENABLED=1`, as it does for the offline logger.
+**Revoke all offline device connections** on the web signs every phone out, and so
+does **Sign out of this phone** in the app. The server must have
+`HARNESSSYNC_OFFLINE_ENABLED=1`, as it does for the offline logger.
+
+Setup for Google and Apple (accounts, client IDs, where each goes) is in
+[docs/sign-in-setup.md](../docs/sign-in-setup.md). Google and Apple sign-in need an
+EAS build; in Expo Go only email and the older ways work.
 
 New climbs, tries on a project (with how high you got) and sends all save on the
 phone first and sync the next time the app has a connection. Retrying a sync is
 safe: the server keeps a receipt for each change.
 
-Not in this version yet: goals, sessions, changing the language, and signing in
-with Google inside the app.
+Not in this version yet: goals, sessions and changing the language.
 
 ## How it is put together
 
