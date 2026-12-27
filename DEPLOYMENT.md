@@ -152,7 +152,7 @@ of your computer and the app's sleep state once configured and enabled.
 Without a scheduled worker or owner retry, failed messages stay queued. SMTP may deliver
 duplicates if a process stops after sending; references identify the same report/incident.
 
-Publish `docs/support.html` with the Pages site alongside the app update. Confirm GitHub
+Publish `support.html` from the [harnesssync-site](https://github.com/milesjo-cloud-project/harnesssync-site) repo alongside the app update. Confirm GitHub
 Issues is enabled for this repository and the public fallback form works; GitHub reports
 require a GitHub account. Never post private account data there. Test sign-in failure,
 report submission, owner reply, denied owner access, and email outage behavior before
